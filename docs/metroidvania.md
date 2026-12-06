@@ -486,6 +486,28 @@ X east to the ladder, which spawned the Thunder Slimer early. The Slimer
 closes a gate in the hall under the platform when it appears, behind X in the
 original game, so X was shut out of its arena.
 
+The second pit lands X beside that ladder. The hall below shows BG2 (`$1E89`
+0x0C), which the Slimer is drawn on and places itself by when it leaps to the
+ceiling, only once the stage's switch by the ladder (type 2 object `$0D`,
+`$88:EBEE`) has set it up as X goes down. The pit used to land X in the hall
+itself, where that switch never spawns, and the Slimer then leapt far off
+screen mid-fight, out of reach, though it could still be heard. Landing by the
+ladder was not enough on its own: the switch deletes itself if X is east of
+the arena when it first runs, and it runs a few frames before X's beam is in.
+Until then X stood at the arrival checkpoint's own spawn, which for Conduit
+Works' checkpoint 1 is past the arena. So an arrival now puts X at its
+arrival point as soon as the load reads his position from the checkpoint.
+
+Saves from before that hold stations in the hall itself, and a door station
+or a death could leave X there too. A checkpoint always starts BG2 in the
+upper hall's mode (`$80:E5F7`), and the switch is never spawned with the
+camera down in the hall (and deletes itself east of x `$0C20`). So an arrival
+in the hall or the arena (x `$0B00` to `$0CFF`, X's y 768 or more, the
+switch's own test) does what the switch does, during the load and the first
+frames after it: hides BG2 (`$C0` bit 1), has the BG2 loader (`$80:E01C`,
+busy while `$1F27` is set, about 16 frames a screen) draw the same two
+screens, shows BG2 and enters the mode (`$80:E008`).
+
 Stage edits (`level_edits`) build the ways up the stages lack: the ladders in
 the Scrap Yard, Furnace Line and Conduit Works, the pillar hanging from the
 Shallows' surface, and the Quarry Rim's wall and the gap in the ceiling above it. The edits
@@ -572,6 +594,7 @@ Native pre-opcode hooks:
 | `$80:9562` | Every route to the stage select: picks the destination instead (new game, continue, outside a cleared boss room, next fortress stage) |
 | `$80:9A6A` | In-level play: leaves through the native exit when a seam is crossed, X falls into a drop or reaches a climb's top |
 | `$80:E68E` | Checkpoint read: forces the arrival checkpoint |
+| `$80:9A00`, `$80:9CEB`, `$81:81F9` | Just after the load, a respawn and X's own start read his position from the checkpoint (`$80:E673`): puts him at the arrival point instead |
 | `$80:9BE9` | After a stage is left: skips the password screen |
 | `$80:9DF8` | Every load and respawn: builds the towers and clears their enemies' flags, applies stage edits, sets the arrival camera (a seam side's, a pad's, a drop's or a climb's), turns a death respawn into an arrival at the last door |
 | `$80:9E20` | Every load and respawn, before the stage's graphics load: an arrival's sprite, tile and palette sets for where X arrives |
@@ -640,6 +663,12 @@ with `SNESRECOMP_APU_MASTER_CLOCK=1 MMX_METROIDVANIA_SAVE_DIR=.` and
 - the fall into the Ice Cavern's first pit, then down Conduit Works' ladder,
   off the platform and east under it into the Thunder Slimer's arena, the
   gate under the platform still open until X is past it
+- the fall into the Ice Cavern's second pit, landing beside that ladder with
+  the stage's BG2 switch in play, the hall under the platform showing the
+  Slimer's BG2, and the Slimer fought down, staying in its arena through its
+  leap to the ceiling
+- an arrival at a station in the hall under that platform: the Slimer's BG2
+  set up, and the Slimer fought down the same way
 - the towers' enemies: how many of each, all inside towers and off the
   waypoints' screens, and a Jamminger spawning once, flagged, on an arrival
   beside it

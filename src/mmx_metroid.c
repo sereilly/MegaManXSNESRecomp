@@ -981,6 +981,22 @@ static void checkpoint_hook(CpuState *cpu, uint32_t pc) {
   g_ram[0x1f81] = state.target_cp; g_ram[0x1f82] = 0;
 }
 
+/* $80:E673 reads X's position ($05/$08 off D = $0BA8) from the checkpoint's
+ * record. It is called by the load ($80:99FC), a respawn ($80:9CE7) and X's
+ * own start ($81:81F5), which then keeps it as his beam's target ($22/$24);
+ * these run just after each call returns. With an arrival point X starts
+ * there instead. The level's objects run a few frames before the beam is in
+ * and land() takes over, and some look at X: Conduit Works' BG2 switch by
+ * the ladder ($88:EBEE) deletes itself when X is east of the Thunder
+ * Slimer's arena, as checkpoint 1's spawn is. */
+static void spawn_point_hook(CpuState *cpu, uint32_t pc) {
+  (void)pc;
+  if (!MmxMetroidActive() || state.pending != MMX_METROID_LOADING || !state.arrive_x || cpu->D != 0x0ba8 ||
+      g_ram[0x1f7a] != state.target_stage)
+    return;
+  put(g_ram, 0xbad, state.arrive_x); put(g_ram, 0xbb0, state.arrive_y);
+}
+
 /* The waypoint whose pad X stands on with his feet at `feet`, or
  * MMX_METROID_NONE. */
 static unsigned waypoint_near(unsigned stage, int x, int feet) {
@@ -1294,6 +1310,9 @@ void MmxMetroidHostFrame(void) {
   bool ok = interp_bridge_add_pre_opcode_hook(0x009562, flow_hook);
   ok &= interp_bridge_add_pre_opcode_hook(0x009a6a, gameplay_hook);
   ok &= interp_bridge_add_pre_opcode_hook(0x00e68e, checkpoint_hook);
+  ok &= interp_bridge_add_pre_opcode_hook(0x009a00, spawn_point_hook);
+  ok &= interp_bridge_add_pre_opcode_hook(0x009ceb, spawn_point_hook);
+  ok &= interp_bridge_add_pre_opcode_hook(0x0181f9, spawn_point_hook);
   ok &= interp_bridge_add_pre_opcode_hook(0x009be9, password_hook);
   ok &= interp_bridge_add_pre_opcode_hook(0x009df8, camera_hook);
   ok &= interp_bridge_add_pre_opcode_hook(0x009e20, graphics_hook);
@@ -1698,6 +1717,44 @@ static void land(uint8_t *r) {
   }
 }
 
+/* Conduit Works' hall under the platform and the Thunder Slimer's arena show
+ * BG2 in a mode of their own ($1E89 = $0C), with the Slimer, which is drawn
+ * on BG2 and places itself by its scroll. The stage's switch by the ladder
+ * (type 2 object $0D, $88:EBEE) sets it up as X goes down past y 768: it
+ * hides BG2 ($C0 bit 1), has the BG2 loader ($80:E01C: mode 6, busy while
+ * $1F27 is set) draw two screens of it, shows BG2 again and enters the mode
+ * ($80:E008). A checkpoint always starts mode 2 ($80:E5F7), and the switch
+ * is not spawned with the camera down there (and deletes itself east of
+ * x $0C20), so an arrival there, at a station by CONTINUE or a death or
+ * through a pit, does the same during the load. In mode 2 the Slimer flew
+ * far off screen when it leapt to the ceiling. */
+enum { SLIMER_HALL_X0 = 0x0b00, SLIMER_HALL_X1 = 0x0d00, SLIMER_HALL_Y = 0x0300, SLIMER_BG2_DONE = 3 };
+static uint8_t slimer_bg2_step;
+static void bg2_load(uint8_t *r) { /* $80:E01C */
+  if (r[0x1e89] != 6) r[0x1e8b] = r[0x1e89];
+  r[0x1e89] = 6; r[0x1e8a] = 0; r[0x1f27] = 6;
+}
+static void slimer_bg2_tick(uint8_t *r) {
+  if (slimer_bg2_step == SLIMER_BG2_DONE || r[0x1f27]) return;
+  switch (slimer_bg2_step) {
+  case 0:
+    if (state.pending != MMX_METROID_LOADING || state.target_stage != 6 || !state.arrive_x) return;
+    if (state.arrive_x < SLIMER_HALL_X0 || state.arrive_x >= SLIMER_HALL_X1 || state.arrive_y < SLIMER_HALL_Y) {
+      slimer_bg2_step = SLIMER_BG2_DONE;
+      return;
+    }
+    put(r, 0x1e8d, 0); put(r, 0x1e90, 0x400); r[0xc0] &= (uint8_t)~2; bg2_load(r);
+    break;
+  case 1:
+    put(r, 0x1e8d, 0x100); bg2_load(r);
+    break;
+  case 2:
+    r[0xc0] |= 2; r[0x1e89] = r[0x1e9a] = 0x0c; r[0x1e88] = 0;
+    break;
+  }
+  ++slimer_bg2_step;
+}
+
 /* X has just been hit for the last time. Death returns to the station, the
  * door X last came in by, unless X has since passed one of the stage's own
  * checkpoints in the room he died in; then the native respawn at that
@@ -1740,6 +1797,8 @@ void MmxMetroidAfterFrame(uint8_t *r) {
    * fortress reveal runs in $D3=$A with $1F7A already switched to 9. */
   if ((r[0xd3] == 8 || r[0xd3] == 10) && !state.cleared_stage) state.cleared_stage = (uint8_t)(stage + 1);
   if (stage == 7 && level_running(r) && (state.frames & 31) == 0 && !towers_present(r)) build_towers(r);
+  if (stage != 6 || (state.pending == MMX_METROID_LOADING && r[0xd3] != 4)) slimer_bg2_step = 0;
+  else slimer_bg2_tick(r);
   if (state.pending == MMX_METROID_LOADING && stage == state.target_stage && r[0xd3] == 4 && r[0xba9] == 2) {
     if (state.arrive_x) land(r);
     else arrived(word(r, 0xbad), word(r, 0xbb0));

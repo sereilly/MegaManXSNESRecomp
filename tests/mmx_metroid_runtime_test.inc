@@ -249,6 +249,23 @@ static unsigned mt_event_slot(unsigned id) {
     if (g_ram[e] && g_ram[e + 10] == id) return e;
   return 0;
 }
+/* Fight the Thunder Slimer (event 03) from its arena, shooting every eighth
+ * frame: it came, leapt to the ceiling (action $0A) at least once, stayed in
+ * the arena's view (x 3072..3328, y 768..960, give or take 16) and went down. */
+static bool mt_fight_slimer(void) {
+  for (int t = 0; t < 120 && !mt_event_slot(0x03); ++t) mt_frame_safe(0);
+  bool met = mt_event_slot(0x03) != 0, leapt = false, strayed = false;
+  for (int t = 0; t < 4000 && mt_event_slot(0x03); ++t) {
+    unsigned e = mt_event_slot(0x03), x = mv_word(e + 5), y = mv_word(e + 8);
+    leapt |= g_ram[e + 2] == 0x0a;
+    if (x < 3072 - 16 || x > 3328 + 16 || y < 768 - 16 || y > 960 + 16) {
+      if (!strayed) printf("  the Thunder Slimer strays to (%u,%u)%c", x, y, 10);
+      strayed = true;
+    }
+    mt_frame_safe(t % 8 ? 0 : SNES_PAD_Y);
+  }
+  return met && leapt && !strayed && !mt_event_slot(0x03);
+}
 /* Shoot an event down at once: its HP to 0 and its state to the one its own
  * hit check enters on the fatal hit (state 4, substates 0, as $82:D5E9 does
  * for the Cruiziler and $82:BE84 for Utuboros's head). */
@@ -887,7 +904,7 @@ static void metroid_runtime_checks(void) {
     for (int t = 0; t < 120 && !(mv_word(0xbb0) + 17u == hall && !g_ram[0xbaa]); ++t) mt_frame_safe(0);
     mv_status("under the platform");
     check(on_platform && mv_word(0xbb0) + 17u == hall && mv_word(0xbad) < gate_x && mt_solid(d->stage, gate_x, gate_y) == 0 &&
-              !mt_event_slot(0x03),
+              !mt_event_slot(0x03) && g_ram[0x1e89] == 0x0c,
           "down the ladder and off the platform, X reaches the hall under it with the gate still open");
     for (int t = 0; t < 600 && mv_word(0xbad) < arena_x; ++t) mt_frame_safe(SNES_PAD_RIGHT);
     mt_idle(20);
@@ -895,6 +912,64 @@ static void metroid_runtime_checks(void) {
     check(mv_word(0xbad) >= arena_x && mt_event_slot(0x03) && mt_solid(d->stage, gate_x, gate_y) == 1,
           "X walks into the Thunder Slimer's arena, and the gate shuts behind him");
     mv_bmp("mt-slimer-arena.bmp");
+    g_ram[0xbd8] &= (uint8_t)~0x80;
+  }
+
+  /* The Ice Cavern's second pit lands X beside that ladder. The hall below
+   * shows BG2 ($1E89 0x0C), which the Thunder Slimer is drawn on and places
+   * itself by when it leaps to the ceiling, only once the stage's switch by
+   * the ladder (type 2 object $0D) has set it up as X goes down. The load
+   * had X at checkpoint 1's spawn, east of the arena, until the beam was in,
+   * and the switch deletes itself when it first runs with X there: the
+   * Slimer then leapt far off screen mid-fight, out of reach. */
+  {
+    unsigned first = mt_find_drop("ICE CAVERN", "CONDUIT WORKS");
+    const MmxMetroidDrop *d0 = MmxMetroidDropAt(first), *d = MmxMetroidDropAt(first + 1);
+    const MmxMetroidClimb *c = MmxMetroidClimbAt(mt_find_climb("CONDUIT WORKS", "ICE CAVERN"));
+    static const uint16_t borders[8] = {0x1e56, 0x1e58, 0x1e5a, 0x1e5c, 0x1e5e, 0x1e60, 0x1e68, 0x1e6e};
+    const unsigned ledge_x = 3170, ledge = 688, ladder_x = 3016, platform = 880, hall = 960, arena_x = 3104;
+    check(first + 1 < MmxMetroidDropCount() && d->room == d0->room && d->to == d0->to,
+          "the Ice Cavern has a second pit into Conduit Works");
+    bool in = mt_arrive_at(c->stage, c->cp, c->x, c->floor, c->facing);
+    for (unsigned i = 0; i < 8; ++i) put16(borders[i], c->cam[i & 3]);
+    mt_place(ledge_x, ledge);
+    check(in && mv_word(0xbad) >= d->x0 && mv_word(0xbad) <= d->x1, "X stands on the ice beside the second pit");
+    for (int t = 0; t < 400 && mt_state().pending == MMX_METROID_IDLE; ++t) mt_frame_safe(SNES_PAD_RIGHT);
+    bool down = mt_await_load();
+    bool bg2_switch = false;
+    for (unsigned e = 0x1d08; e < 0x1d08 + 16 * 0x10; e += 0x10) bg2_switch |= g_ram[e] && g_ram[e + 10] == 0x0d;
+    mv_status("beside the ladder");
+    check(down && g_ram[0x1f7a] == d->stage && MmxMetroidRoomIndex(d->stage, mv_word(0xbad), mv_word(0xbb0)) == d->to &&
+              mt_floor_near(d->floor - 17u) && mv_word(0xbad) >= d->lx0 && mv_word(0xbad) <= d->lx1 && mt_on_screen(),
+          "falling into the Ice Cavern's second pit lands X beside Conduit Works' ladder down");
+    check(bg2_switch && g_ram[0x1e89] == 2, "the stage's BG2 switch by the ladder is in play as X lands");
+    for (int t = 0; t < 600 && abs((int)mv_word(0xbad) - (int)ladder_x) > 2; ++t)
+      mt_frame_safe(mv_word(0xbad) < ladder_x ? SNES_PAD_RIGHT : SNES_PAD_LEFT);
+    for (int t = 0; t < 300 && (mv_word(0xbb0) + 17u != platform || g_ram[0xbaa]); ++t) mt_frame_safe(SNES_PAD_DOWN);
+    for (int t = 0; t < 300 && mv_word(0xbb0) + 17u < hall - 16u; ++t)
+      mt_frame_safe(mv_word(0xbb0) + 17u == platform ? SNES_PAD_LEFT : 0);
+    for (int t = 0; t < 120 && !(mv_word(0xbb0) + 17u == hall && !g_ram[0xbaa]); ++t) mt_frame_safe(0);
+    check(mv_word(0xbb0) + 17u == hall && g_ram[0x1e89] == 0x0c, "down the ladder, the hall under the platform shows the Slimer's BG2");
+    for (int t = 0; t < 600 && mv_word(0xbad) < arena_x; ++t) mt_frame_safe(SNES_PAD_RIGHT);
+    mv_status("slimer arena");
+    check(mt_fight_slimer(), "the Thunder Slimer stays in its arena through its leap to the ceiling, and goes down to X's buster");
+    g_ram[0xbd8] &= (uint8_t)~0x80;
+  }
+
+  /* The second pit used to land X in the hall under the platform, so saves
+   * hold stations there: CONTINUE, or a death, returns X there with the
+   * camera down in the hall, where the BG2 switch is never spawned. The
+   * arrival sets the Slimer's BG2 up itself. */
+  {
+    const unsigned hall_x = 3021, hall = 960, arena_x = 3104;
+    bool in = mt_arrive_at(6, 1, hall_x, hall, 1);
+    mv_status("hall station");
+    /* The BG2 loader draws a screen in about 16 frames; X stands by then. */
+    for (int t = 0; t < 60 && g_ram[0x1e89] != 0x0c; ++t) mt_frame_safe(0);
+    check(in && mt_floor_near(hall - 17u) && g_ram[0x1e89] == 0x0c && (g_ram[0xc0] & 2),
+          "arriving in the hall under Conduit Works' platform sets up the Slimer's BG2");
+    for (int t = 0; t < 600 && mv_word(0xbad) < arena_x; ++t) mt_frame_safe(SNES_PAD_RIGHT);
+    check(mt_fight_slimer(), "from there, the Thunder Slimer stays in its arena through its leap and goes down");
     g_ram[0xbd8] &= (uint8_t)~0x80;
   }
 

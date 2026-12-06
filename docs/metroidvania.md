@@ -477,6 +477,15 @@ climb's load starts, its bit is set in `drops_used` or `climbs_used`, and the
 map draws only those. Each bit is the entry's place in its table, so new drops
 and climbs go at the end.
 
+A drop's camera borders should be the ones the stage itself has where X
+lands, since its camera zones and spawns expect them. The Ice Cavern's first
+pit lands X in Conduit Works' upper hall, where the stage holds the camera's
+right border at 2816 (as the room's doors arrive with) until X is down in the
+hall under the platform. Arriving with that border open let the camera follow
+X east to the ladder, which spawned the Thunder Slimer early. The Slimer
+closes a gate in the hall under the platform when it appears, behind X in the
+original game, so X was shut out of its arena.
+
 Stage edits (`level_edits`) build the ways up the stages lack: the ladders in
 the Scrap Yard, Furnace Line and Conduit Works, the pillar hanging from the
 Shallows' surface, and the Quarry Rim's wall and the gap in the ceiling above it. The edits
@@ -628,6 +637,9 @@ with `SNESRECOMP_APU_MASTER_CLOCK=1 MMX_METROIDVANIA_SAVE_DIR=.` and
   ends have been explored
 - a pit and a wall: the fall into the Airport Terminal's west pit, landing
   in the Shallows, and the kicks up the hanging pillar back into the terminal
+- the fall into the Ice Cavern's first pit, then down Conduit Works' ladder,
+  off the platform and east under it into the Thunder Slimer's arena, the
+  gate under the platform still open until X is past it
 - the towers' enemies: how many of each, all inside towers and off the
   waypoints' screens, and a Jamminger spawning once, flagged, on an arrival
   beside it

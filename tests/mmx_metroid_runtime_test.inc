@@ -853,6 +853,51 @@ static void metroid_runtime_checks(void) {
     g_ram[0xbd8] &= (uint8_t)~0x80;
   }
 
+  /* The Ice Cavern's first pit drops X into Conduit Works' upper hall. From
+   * there the Thunder Slimer's arena is down the ladder onto the platform,
+   * off its west end and east under it. The Slimer shuts a gate under the
+   * platform as it appears, so it must not appear before X is past the gate:
+   * a camera free to run east from the landing spawned it while X was still
+   * above, which shut him out. The flamingle turret by the ladder is shot
+   * down first, as it stands in X's way. */
+  {
+    const MmxMetroidDrop *d = MmxMetroidDropAt(mt_find_drop("ICE CAVERN", "CONDUIT WORKS"));
+    const MmxMetroidClimb *c = MmxMetroidClimbAt(mt_find_climb("CONDUIT WORKS", "ICE CAVERN"));
+    static const uint16_t borders[8] = {0x1e56, 0x1e58, 0x1e5a, 0x1e5c, 0x1e5e, 0x1e60, 0x1e68, 0x1e6e};
+    const unsigned gate_x = 2904, gate_y = 936, ladder_x = 3016, platform = 880, hall = 960, arena_x = 3104;
+    bool in = mt_arrive_at(c->stage, c->cp, c->x, c->floor, c->facing);
+    for (unsigned i = 0; i < 8; ++i) put16(borders[i], c->cam[i & 3]); /* as the ladder up arrives */
+    check(in, "X arrives in the Ice Cavern beside its first pit");
+    for (int t = 0; t < 400 && mt_state().pending == MMX_METROID_IDLE; ++t)
+      mt_frame_safe(mv_word(0xbad) < (d->x0 + d->x1) / 2u ? SNES_PAD_RIGHT : 0);
+    bool down = mt_await_load();
+    mv_status("conduit works");
+    check(down && g_ram[0x1f7a] == d->stage && MmxMetroidRoomIndex(d->stage, mv_word(0xbad), mv_word(0xbb0)) == d->to &&
+              mt_floor_near(d->floor - 17u) && mt_on_screen(),
+          "falling into the Ice Cavern's first pit lands X in Conduit Works' upper hall");
+    for (int t = 0; t < 120 && !mt_event_slot(0x04); ++t) mt_frame_safe(0);
+    mt_kill_event(0x04);
+    for (int t = 0; t < 120 && mt_event_slot(0x04); ++t) mt_frame_safe(0);
+    for (int t = 0; t < 600 && abs((int)mv_word(0xbad) - (int)ladder_x) > 2; ++t)
+      mt_frame_safe(mv_word(0xbad) < ladder_x ? SNES_PAD_RIGHT : SNES_PAD_LEFT);
+    for (int t = 0; t < 300 && (mv_word(0xbb0) + 17u != platform || g_ram[0xbaa]); ++t) mt_frame_safe(SNES_PAD_DOWN);
+    bool on_platform = mv_word(0xbb0) + 17u == platform;
+    for (int t = 0; t < 300 && mv_word(0xbb0) + 17u < hall - 16u; ++t)
+      mt_frame_safe(mv_word(0xbb0) + 17u == platform ? SNES_PAD_LEFT : 0);
+    for (int t = 0; t < 120 && !(mv_word(0xbb0) + 17u == hall && !g_ram[0xbaa]); ++t) mt_frame_safe(0);
+    mv_status("under the platform");
+    check(on_platform && mv_word(0xbb0) + 17u == hall && mv_word(0xbad) < gate_x && mt_solid(d->stage, gate_x, gate_y) == 0 &&
+              !mt_event_slot(0x03),
+          "down the ladder and off the platform, X reaches the hall under it with the gate still open");
+    for (int t = 0; t < 600 && mv_word(0xbad) < arena_x; ++t) mt_frame_safe(SNES_PAD_RIGHT);
+    mt_idle(20);
+    mv_status("arena");
+    check(mv_word(0xbad) >= arena_x && mt_event_slot(0x03) && mt_solid(d->stage, gate_x, gate_y) == 1,
+          "X walks into the Thunder Slimer's arena, and the gate shuts behind him");
+    mv_bmp("mt-slimer-arena.bmp");
+    g_ram[0xbd8] &= (uint8_t)~0x80;
+  }
+
   /* The towers' enemies: Ladder Yadders on ladders and Jammingers, each in a
    * tower, none on a waypoint's screen. Arriving beside a Jamminger spawns it,
    * flagged so it doesn't spawn twice. */

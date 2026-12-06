@@ -332,7 +332,10 @@ enum { HIDDEN_ROWS = sizeof(hidden_screens) / sizeof(*hidden_screens) };
  * (over Storm Eagle's sea, Chameleon's grove and Mandrill's core) kill as
  * before. Every room a drop lands in can be climbed out of, back up to the
  * room the drop leaves (see climbs), so a death there never strands X.
- * The Jungle's drops land in the Snow, a walk from the towers. */
+ * The Jungle's drops land in the Snow, a walk from the towers. Conduit Works'
+ * upper hall keeps the stage's own right border (2816), as its doors do: a
+ * camera further east spawns the Thunder Slimer while X is still above, and
+ * the gate it shuts behind him under the platform then shuts him out. */
 static const MmxMetroidDrop drops[] = {
   {27, 416, 671, 1, 0, 30, 1452, 1491, 480, {16, 6912, 287, 543}},   /* AIRPORT TERMINAL's first shaft -> SHALLOWS */
   {27, 1216, 1279, 1, 0, 30, 2348, 2419, 688, {16, 6912, 287, 543}}, /* AIRPORT TERMINAL's roof gap -> SHALLOWS */
@@ -344,7 +347,7 @@ static const MmxMetroidDrop drops[] = {
   {34, 3712, 3775, 4, 1, 20, 3468, 3731, 640, {16, 7168, 512, 799}}, /* BROKEN OVERPASS -> FURNACE LINE */
   {34, 4000, 4063, 4, 1, 20, 3756, 3923, 736, {16, 7168, 512, 799}}, /* BROKEN OVERPASS -> FURNACE LINE */
   {34, 4256, 4511, 4, 1, 20, 4044, 4211, 672, {16, 7168, 512, 799}}, /* BROKEN OVERPASS -> FURNACE LINE */
-  {10, 2848, 2895, 6, 1, 14, 2860, 2899, 640, {2560, 4864, 512, 512}}, /* ICE CAVERN -> CONDUIT WORKS' upper hall */
+  {10, 2848, 2895, 6, 1, 14, 2860, 2899, 640, {2560, 2816, 512, 512}}, /* ICE CAVERN -> CONDUIT WORKS' upper hall */
   {10, 3008, 3231, 6, 1, 14, 2860, 3299, 960, {2816, 4864, 768, 768}}, /* ICE CAVERN -> CONDUIT WORKS' lower hall */
   {15, 6384, 7023, 3, 0, 16, 1164, 1811, 672, {0, 7936, 512, 512}},   /* MANDRILL CORE -> QUARRY RIM */
   {23, 1344, 1391, 8, 0, 9, 1164, 1363, 1200, {0, 2560, 1024, 1024}}, /* JUNGLE EDGE -> SNOWFIELD GATE */

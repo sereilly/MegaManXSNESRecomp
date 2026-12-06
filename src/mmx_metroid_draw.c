@@ -375,7 +375,8 @@ static void world_overlay(Canvas *c, const MmxMetroidState *s, const uint8_t *ra
     int sx = (int)w->x - camx + c->extra, sy = (int)w->floor - camy;
     if (sx < -24 || sx > c->w + 24 || sy < -48 || sy > c->h + 8) continue;
     waypoint_pad(c, sx, sy, MmxMetroidWaypointFound(s, i), tick);
-    if (i == under && ram[0xd3] == 4) waypoint_hint(c, s, sx, sy);
+    /* From a Ride Armor, only the notice: Up there is for stepping out. */
+    if (i == under && ram[0xd3] == 4 && (s->warp_flash || !MmxMetroidInRideArmor(ram))) waypoint_hint(c, s, sx, sy);
   }
   for (unsigned i = 0; i < MmxMetroidUpgradeCount(); ++i) {
     const MmxMetroidUpgrade *u = MmxMetroidUpgradeAt(i);

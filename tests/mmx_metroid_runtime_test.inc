@@ -225,12 +225,29 @@ static void mt_kill_listed(void) {
     p = *end == ',' ? end + 1 : end;
   }
 }
+/* Probe: run the spawner's record producer ($80:DCDB) over every column in
+ * view, as a scroll across them would (the arrival removes enemies on the
+ * pad, and walls can keep the camera from scrolling them back in). */
+static void mt_spawn_view(void) {
+  uint8_t scratch[32]; memcpy(scratch, g_ram, sizeof scratch);
+  CpuState base = g_cpu; base.D = 0; base.PB = 0; base.DB = 0x7e; base.P = 0x20; base.emulation = 0;
+  cpu_p_to_mirrors(&base);
+  unsigned cx = mv_word(0x1e4d), cy = mv_word(0x1e50);
+  for (unsigned column = cx - 32; column <= cx + 288; column += 32) {
+    CpuState spawn = base;
+    put16(0, column); put16(2, cy - 32); put16(4, 0x120);
+    (void)cpu_dispatch_call_pc(&spawn, 0x00dcdbu, 0x00dc8fu);
+  }
+  memcpy(g_ram, scratch, sizeof scratch);
+}
 static void mt_run_script(const char *sp, const char *prefix, unsigned every) {
   unsigned t = 0, left = 0; uint16_t cur = 0;
   while (sp && *sp) {
     cur = 0;
     while (*sp && !(*sp >= '0' && *sp <= '9')) {
       switch (*sp) { case 'K': mt_kill_listed(); break;
+        case 'Z': mt_spawn_view(); break;
+        case 'F': { MmxMetroidState m = mt_state(); m.waypoints = 1; MmxMetroidSetState(&m); } break; /* forget the pads */
         case 'P': if (getenv("MT_PLACE_LATE")) {
             unsigned x = 0, f = 0; sscanf(getenv("MT_PLACE_LATE"), "%u.%u", &x, &f); mt_place(x, f);
           } break;
@@ -259,6 +276,19 @@ static void mt_run_script(const char *sp, const char *prefix, unsigned every) {
           if (e) printf("    event at (%u,%u) state %02x/%02x hp %02x room %u\n", mv_word(e + 5), mv_word(e + 8), g_ram[e + 1],
                         g_ram[e + 2], g_ram[e + 0x27], mt_state().room);
         }
+        if (getenv("MT_WATCH")) { /* hex RAM addresses, comma separated */
+          printf("    watch");
+          for (const char *p = getenv("MT_WATCH"); p && *p;) {
+            char *end = NULL; unsigned a = (unsigned)strtoul(p, &end, 16);
+            if (end == p) break;
+            if (a < 0x20000) printf(" %x=%02x", a, g_ram[a]);
+            p = *end == ',' ? end + 1 : end;
+          }
+          printf("%c", 10);
+        }
+        if (getenv("MT_RIDE"))
+          printf("    ride armor %02x state %02x/%02x at (%u,%u) flags %02x waypoints %04x%c", g_ram[0xe18], g_ram[0xe19],
+                 g_ram[0xe1a], mv_word(0xe1d), mv_word(0xe20), g_ram[0xe22], mt_state().waypoints, 10);
         if (getenv("MT_ENEMIES")) {
           /* The object pools by type ($82:82B1): base, stride, slots. */
           static const unsigned pool[4][3] = {{0x1628, 0x30, 16}, {0x1928, 0x20, 31}, {0x1d08, 0x10, 16}, {0xe68, 0x40, 15}};
@@ -469,6 +499,7 @@ static void metroid_runtime_checks(void) {
     if (getenv("MT_PLACE")) { unsigned x = 0, f = 0; sscanf(getenv("MT_PLACE"), "%u.%u", &x, &f); mt_place(x, f); }
     if (getenv("MT_RAMTEST")) for (unsigned a = 0xc800; a < 0xe800; ++a) g_ram[a] = 0x5a;
     mt_run_script(getenv("MT_SCRIPT"), "mt-script", getenv("MT_EVERY") ? (unsigned)atoi(getenv("MT_EVERY")) : 20);
+    if (getenv("MT_EDUMP")) { FILE *f = fopen(getenv("MT_EDUMP"), "wb"); if (f) { fwrite(g_ram, 1, 0x20000, f); fclose(f); } }
     printf("  after script: items 1f99=%02x hearts 1f9c=%02x weapon bdb=%02x tm/ts/cgwsel/cgadsub %02x %02x %02x %02x%c", g_ram[0x1f99],
            g_ram[0x1f9c], g_ram[0xbdb], g_ram[0xc0], g_ram[0xc1], g_ram[0xc9], g_ram[0xca], 10);
     if (getenv("MT_RAMTEST")) {
@@ -1034,6 +1065,59 @@ static void metroid_runtime_checks(void) {
       check(walk_in, "after the face's Jungle door, X walks through the doorway to the Sky Tower's pad");
       MmxMetroidState back = mt_state(); back.waypoints = 3; MmxMetroidSetState(&back);
     }
+    mt_teleport(MT_HOME_SEAM * 2);
+  }
+
+  /* A Ride Armor finds a pad. Frost Ridge's pad lies under the empty armor
+   * Chill Penguin's stage leaves there (event $2F, subID 1, which the
+   * arrival removes from the pad: the camera brings it back). Piloting it,
+   * X stands at the armor's position, 34 px above the floor. Up there does
+   * not open the warp menu, since Up and Jump step out of the armor. */
+  {
+    unsigned frost = MMX_METROID_NONE;
+    for (unsigned i = 0; i < MmxMetroidWaypointCount(); ++i) if (MmxMetroidWaypointAt(i)->room == 11) frost = i;
+    const MmxMetroidWaypoint *fw = MmxMetroidWaypointAt(frost);
+    MmxMetroidState saved = mt_state();
+    bool there = fw != NULL, armor = false, boarded = false, found = false, no_menu = false, stepped_out = false;
+    if (there) {
+      MmxMetroidState m = saved; m.waypoints |= (uint16_t)(1u << frost); m.warp_menu = (uint8_t)(frost + 1);
+      MmxMetroidSetState(&m);
+      frame(SNES_PAD_A);
+      there = mt_wait(1500) && g_ram[0x1f7a] == fw->stage;
+      mt_idle(30);
+    }
+    if (there) {
+      for (int t = 0; t < 60; ++t) mt_frame_safe(SNES_PAD_LEFT); /* to the step west of the pad */
+      mt_idle(10);
+      mt_spawn_view(); /* as the camera would, coming back from the west */
+      mt_idle(20);
+      armor = g_ram[0xe18] && !(g_ram[0xe22] & 0x40) && abs((int)mv_word(0xe1d) - (int)fw->x) <= 14;
+      for (int t = 0; t < 240 && !boarded; ++t) { mt_frame_safe(SNES_PAD_RIGHT); boarded = MmxMetroidInRideArmor(g_ram); }
+      for (int t = 0; t < 60; ++t) mt_frame_safe(0); /* the boarding animation */
+      for (int t = 0; t < 40; ++t) mt_frame_safe(SNES_PAD_RIGHT); /* off the pad */
+      for (int t = 0; t < 10; ++t) mt_frame_safe(0);
+      MmxMetroidState m = mt_state(); m.waypoints &= (uint16_t)~(1u << frost); MmxMetroidSetState(&m);
+      bool off = MmxMetroidWaypointUnder(g_ram) == MMX_METROID_NONE;
+      for (int t = 0; t < 90 && !found; ++t) {
+        mt_frame_safe(SNES_PAD_LEFT);
+        MmxMetroidState s = mt_state();
+        found = MmxMetroidWaypointFound(&s, frost) && MmxMetroidInRideArmor(g_ram);
+      }
+      for (int t = 0; t < 20; ++t) mt_frame_safe(0);
+      mv_status("drove a Ride Armor onto Frost Ridge's pad");
+      mv_bmp("mt-ride-armor-pad.bmp");
+      found = found && off && MmxMetroidWaypointUnder(g_ram) == frost;
+      mt_frame_safe(SNES_PAD_UP); mt_frame_safe(SNES_PAD_UP);
+      no_menu = !mt_state().warp_menu;
+      mt_frame_safe(SNES_PAD_UP | SNES_PAD_B); mt_frame_safe(SNES_PAD_UP | SNES_PAD_B);
+      for (int t = 0; t < 12; ++t) mt_frame_safe(0);
+      stepped_out = !MmxMetroidInRideArmor(g_ram) && !mt_state().warp_menu;
+      g_ram[0xbd8] &= (uint8_t)~0x80;
+    }
+    check(there && armor && boarded, "X boards the Ride Armor on Frost Ridge's pad");
+    check(found, "driving a Ride Armor onto a pad finds its waypoint");
+    check(no_menu && stepped_out, "Up in a Ride Armor leaves the warp menu shut, and Up and Jump still step out");
+    MmxMetroidState back = mt_state(); back.waypoints = saved.waypoints; MmxMetroidSetState(&back);
     mt_teleport(MT_HOME_SEAM * 2);
   }
 

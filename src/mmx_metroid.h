@@ -169,8 +169,12 @@ unsigned MmxMetroidWaypointCount(void);
 const MmxMetroidWaypoint *MmxMetroidWaypointAt(unsigned index);
 /* The Central Tower's waypoint counts as found from the start. */
 bool MmxMetroidWaypointFound(const MmxMetroidState *s, unsigned index);
-/* The waypoint X stands on, or MMX_METROID_NONE. */
+/* The waypoint X stands on, or MMX_METROID_NONE. Driving a Ride Armor onto
+ * a pad counts. */
 unsigned MmxMetroidWaypointUnder(const uint8_t *ram);
+/* X pilots a Ride Armor. Pads are found from it, but the warp menu waits
+ * until he steps out (Up and Jump leave the armor). */
+bool MmxMetroidInRideArmor(const uint8_t *ram);
 /* The warp menu lists the waypoints found in two columns, down the first
  * column and then the second: the rows in a column. */
 unsigned MmxMetroidWarpRows(const MmxMetroidState *s);

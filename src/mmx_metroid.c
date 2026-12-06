@@ -1143,8 +1143,13 @@ const MmxMetroidWaypoint *MmxMetroidWaypointAt(unsigned i) { return i < WAYPOINT
 bool MmxMetroidWaypointFound(const MmxMetroidState *s, unsigned i) {
   return i < WAYPOINT_COUNT && (i == HOME_WAYPOINT || (s->waypoints >> i & 1));
 }
+/* $0BAA $2C: X pilots a Ride Armor ($81:8E7F). His position is then the
+ * armor's, which stands 34 px above its floor, not his own 17. */
+enum { ACTION_RIDE_ARMOR = 0x2c, RIDE_ARMOR_FEET = 34 };
+bool MmxMetroidInRideArmor(const uint8_t *r) { return r[0xbaa] == ACTION_RIDE_ARMOR; }
 unsigned MmxMetroidWaypointUnder(const uint8_t *r) {
-  return waypoint_near(r[0x1f7a], (int)word(r, 0xbad), (int)word(r, 0xbb0) + 17);
+  int feet = (int)word(r, 0xbb0) + (MmxMetroidInRideArmor(r) ? RIDE_ARMOR_FEET : 17);
+  return waypoint_near(r[0x1f7a], (int)word(r, 0xbad), feet);
 }
 static unsigned next_found(unsigned from, int step) {
   unsigned i = from;
@@ -1192,14 +1197,15 @@ static void warp_tick(const uint8_t *r, uint16_t in, uint16_t pressed) {
     sound(g_ram, SFX_ARRIVE);
   }
 }
-/* Standing on a pad finds it; Up on a found one opens the menu. */
+/* Standing on a pad, or driving a Ride Armor onto it, finds it; Up on a
+ * found one opens the menu. Not from the armor: Up and Jump step out of it. */
 static bool pad_tick(uint8_t *r, uint16_t in, uint16_t pressed) {
   unsigned pad = MmxMetroidWaypointUnder(r);
   if (pad == MMX_METROID_NONE) return false;
   if (!MmxMetroidWaypointFound(&state, pad)) {
     state.waypoints |= (uint16_t)(1u << pad); state.warp_flash = 120; sound(r, SFX_ENERGY);
   }
-  if (!(pressed & PAD_UP)) return false;
+  if (!(pressed & PAD_UP) || MmxMetroidInRideArmor(r)) return false;
   state.warp_menu = (uint8_t)(pad + 1); state.swallow |= in; state.near_seam = MMX_METROID_NONE;
   sound(r, SFX_MENU);
   return true;

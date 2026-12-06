@@ -82,8 +82,11 @@ A waypoint is a
 steel pad in the floor with a pylon at each end. Walk onto one and **WAYPOINT
 FOUND** blinks above X; from then on its lamps glow and a column of light
 rises from it. The Central Tower's waypoint is found from the start.
+Driving a Ride Armor onto a pad finds it too (Frost Ridge's pad lies under
+one).
 
-Press **Up** while standing on a pad to open the warp menu. Play is frozen
+Press **Up** while standing on a pad to open the warp menu. Step out of a
+Ride Armor first: in one, Up and Jump are how X climbs out. Play is frozen
 while it is open. The menu shows the whole explored map, as the map's
 zoomed-out view does, with the chosen waypoint ringed on it. Below the map it
 lists the waypoints found so far in two columns and marks the one X stands on

@@ -62,7 +62,11 @@ static const MmxMetroidSeam seams[] = {
   {{SIDE(8, 0, 10, +1, 3328, 640, 2304, 7168, 512, 512), SIDE(7, 1, 1, -1, 2816, 2992, 0, 0, 0, 0)}, 0, 48}, /* P2-S1 */
   {{SIDE(7, 1, 1, +1, 3072, 4288, 0, 0, 0, 0), SIDE(8, 0, 11, -1, 3328, 640, 2304, 7168, 512, 512)}, 0, 112}, /* S1-P3 */
   {{SIDE(8, 1, 11, +1, 5632, 576, 2304, 7168, 256, 768), SIDE(8, 1, 12, -1, 5632, 576, 2304, 7168, 256, 768)}, 0, 128}, /* P3-P4 */
-  {{SIDE(7, 1, 8, +1, 1792, 1648, 1536, 1536, 512, 2560), SIDE(2, 0, 23, -1, 0, 688, 0, 7424, 512, 512)}, 7, 128}, /* FACE-J1 */
+  /* The face doors arrive with the borders X has on the face above its
+   * camera triggers (the face floor's zone sets the top to 0; climbing past
+   * y 1696 sets the left to 1280): the face's column and the one west of
+   * it, so X can walk through the doorway at y 944 into the Sky Tower. */
+  {{SIDE(7, 1, 8, +1, 1792, 1648, 1280, 1536, 0, 2560), SIDE(2, 0, 23, -1, 0, 688, 0, 7424, 512, 512)}, 7, 128}, /* FACE-J1 */
   {{SIDE(2, 0, 23, +1, 2048, 736, 0, 7424, 512, 528), SIDE(2, 0, 24, -1, 2048, 736, 0, 7424, 512, 528)}, 0, 128}, /* J1-J2 */
   {{SIDE(2, 0, 24, +1, 4352, 320, 0, 7424, 256, 528), SIDE(7, 1, 2, -1, 3328, 1456, 0, 0, 0, 0)}, 0, 48}, /* J2-S2 */
   {{SIDE(7, 1, 2, +1, 3584, 2000, 0, 0, 0, 0), SIDE(5, 0, 27, -1, 0, 1696, 0, 6400, 1536, 1536)}, 0, 48}, /* S2-E1 */
@@ -91,7 +95,7 @@ static const MmxMetroidSeam seams[] = {
   {{SIDE(4, 0, 19, +1, 2304, 960, 16, 7168, 512, 799), SIDE(4, 0, 20, -1, 2304, 960, 16, 7168, 512, 799)}, 0, 112}, /* F1-F2 */
   {{SIDE(7, 1, 0, +1, 1792, 7824, 0, 0, 0, 0), SIDE(4, 1, 21, -1, 4352, 416, 16, 7168, 256, 287)}, 3, 128}, /* CT-F3 */
   {{SIDE(4, 1, 21, +1, 5632, 704, 16, 7168, 256, 543), SIDE(4, 1, 22, -1, 5632, 704, 16, 7168, 256, 543)}, 0, 64}, /* F3-F4 */
-  {{SIDE(7, 1, 8, +1, 1792, 704, 1536, 1536, 512, 2560), SIDE(9, 0, 37, -1, 0, 2480, 0, 0, 0, 0)}, 9, 128}, /* FACE-SIGMA */
+  {{SIDE(7, 1, 8, +1, 1792, 704, 1280, 1536, 0, 2560), SIDE(9, 0, 37, -1, 0, 2480, 0, 0, 0, 0)}, 9, 128}, /* FACE-SIGMA, as FACE-J1 */
   /* The Far West Tower's doors, after the fortress's so that saved seam and
    * side numbers keep their meaning. */
   {{SIDE(0, 0, 33, -1, 0, 384, 0, 6912, 256, 256), SIDE(7, 1, 41, +1, 5120, 5520, 0, 0, 0, 0)}, 0, 128}, /* H1-S6 */
@@ -140,15 +144,20 @@ static const TowerExit tower_exits[] = {
   {6, 30, 11, 0}, /* the Scrap Yard */
 };
 enum { TOWER_EXITS = sizeof(tower_exits) / sizeof(*tower_exits) };
-/* Exits on Kuwanger's outer face (column 6): screen row, girder row. */
-static const FaceExit face_exits[] = {{6, 7}, {2, 12}};
+/* Exits on Kuwanger's outer face (column 6): screen row, girder row, and the
+ * column of a ladder down to the girder below. The fortress girder's ladder
+ * comes down onto the face's top girder (y 1104) at that girder's own ladder
+ * top, so the face's last ladder climbs on up to the fortress door. */
+static const FaceExit face_exits[] = {{6, 7, 0}, {2, 12, 11}};
 
 /* After a Maverick: the side a boss room's entry leads out to, by stage. */
 static const uint8_t boss_return[MMX_METROID_STAGES] = {255, 34, 24, 50, 66, 26, 42, 255, 8, 255, 255, 255, 255};
 /* The room each native checkpoint stands in, by stage. */
 static const uint8_t checkpoint_room[9][4] = {{33, 34, 35, 255}, {30, 31, 32, 255}, {23, 25, 26, 255}, {16, 18, 36, 255}, {19, 20, 22, 255}, {27, 28, 29, 255}, {13, 14, 15, 255}, {8, 8, 8, 255}, {9, 11, 12, 255}};
 
-/* Waypoints: one in each tower and one at each region's mid-stage checkpoint. */
+/* Waypoints: one in each tower, one at each region's mid-stage checkpoint,
+ * and the Sky Tower's on the way to Kuwanger's door. New ones go last, so
+ * saved waypoint bits keep their meaning; there is room for sixteen. */
 static const MmxMetroidWaypoint waypoints[] = {
   {7, 1, 0, 1624, 5552}, /* CENTRAL TOWER */
   {7, 1, 1, 2920, 2992}, /* MIDDLE SPIRE */
@@ -164,7 +173,13 @@ static const MmxMetroidWaypoint waypoints[] = {
   {6, 1, 14, 3472, 848}, /* CONDUIT WORKS */
   {3, 1, 18, 7968, 1376}, /* MINECART RUN */
   {4, 1, 20, 4272, 384}, /* FURNACE LINE */
-  {7, 1, 41, 5096, 8128}, /* FAR WEST TOWER, on its base beside the radar; last, so saved waypoint bits keep their meaning */
+  {7, 1, 41, 5096, 8128}, /* FAR WEST TOWER, on its base beside the radar */
+  /* SKY TOWER: the floor of the screen west of the face's top, where X turns
+   * up toward Kuwanger's door; flat from x 1312 to the face. The face's
+   * checkpoint holds the camera to the face floor, so the pad brings the
+   * borders X has there walking in from the face: the face's column and the
+   * one west of it, from the stage's top down to the face floor. */
+  {7, 1, 8, 1408, 944, {1280, 1536, 0, 2560}},
 };
 enum { WAYPOINT_COUNT = sizeof(waypoints) / sizeof(*waypoints) };
 
@@ -191,3 +206,66 @@ static const MmxMetroidBoss bosses[] = {
   {MMX_METROID_LOCK_ALL, 7, 1776, 680, "SIGMA"},
 };
 enum { BOSS_COUNT = sizeof(bosses) / sizeof(*bosses) };
+
+/* Screens the map leaves out: screens of a room's rectangle in its stage's
+ * layout that X can never stand on. Most are solid rock or wall; the rest are
+ * pockets no opening leads to (shutters and the fortress's opening walls count
+ * as openings), and in stage 7 the first half of Kuwanger's own stage: the
+ * Sky Tower is entered on the face, and the face floor's opening into the
+ * shaft beside it lies behind a one-way camera trigger (zone 7 sets the left
+ * border to the face's column and nothing sets it back). Found by filling
+ * each room's open space, two metatiles tall, from its doors, checkpoints,
+ * waypoints, items and boss; the middle of Storm Eagle's airship, which X
+ * reaches across empty sky on its platforms, is kept. Stage, layout row,
+ * then a bit per layout column. */
+static const struct { uint8_t stage, row; uint32_t columns; } hidden_screens[] = {
+  { 1,  3, 0x03300000u},
+  { 1,  4, 0x00300000u},
+  { 2,  1, 0x00000080u},
+  { 2,  2, 0x000E0000u},
+  { 2,  3, 0x00080090u},
+  { 2,  4, 0x00080000u},
+  { 2,  5, 0x000800FFu},
+  { 3,  0, 0x00000002u},
+  { 3,  2, 0x00030803u},
+  { 3,  3, 0x01040200u},
+  { 3,  4, 0x02010000u},
+  { 3,  5, 0x00800000u},
+  { 3,  8, 0x0000FFFDu},
+  { 3,  9, 0x00080000u},
+  { 3, 10, 0x0000C000u},
+  { 4,  2, 0x00000400u},
+  { 4,  3, 0x00010081u},
+  { 5,  1, 0x000C0000u},
+  { 5,  3, 0x00004000u},
+  { 6,  3, 0x00020020u},
+  { 6,  4, 0x0010C001u},
+  { 7,  4, 0x00000020u},
+  { 7,  5, 0x00000020u},
+  { 7,  6, 0x00000020u},
+  { 7,  7, 0x00000020u},
+  { 7,  8, 0x00000020u},
+  { 7,  9, 0x00000020u},
+  { 7, 10, 0x00000020u},
+  { 7, 11, 0x00000020u},
+  { 7, 12, 0x00000020u},
+  { 7, 13, 0x00000020u},
+  { 7, 14, 0x00000020u},
+  { 7, 15, 0x00000020u},
+  { 7, 16, 0x00000020u},
+  { 7, 17, 0x00000030u},
+  { 7, 18, 0x00000010u},
+  { 7, 19, 0x0000001Eu},
+  { 7, 20, 0x0000001Fu},
+  { 7, 21, 0x00000001u},
+  { 7, 22, 0x00000001u},
+  { 7, 23, 0x00000001u},
+  { 8,  2, 0x10010000u},
+  { 8,  3, 0x00002000u},
+  { 8,  4, 0x00000100u},
+  { 9,  4, 0x00004000u},
+  { 9,  6, 0x00000040u},
+  { 9,  8, 0x00000080u},
+  {10,  5, 0x00000010u},
+};
+enum { HIDDEN_ROWS = sizeof(hidden_screens) / sizeof(*hidden_screens) };

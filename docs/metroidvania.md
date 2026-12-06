@@ -8,9 +8,9 @@ Every stage is cut into rooms of a few screens each, and the rooms of all the
 stages are rearranged on one map. Walk off the edge of a room and you are in
 the room beside it, still walking, even when that room comes from another
 stage. Seven towers built from Boomer Kuwanger's tower join the rooms
-vertically. A new game begins in the **Central Tower**. Fifteen waypoints,
-one in each tower and one in each of eight regions, let X warp between those
-he has found. Barriers that only one Maverick's weapon can break seal parts of
+vertically. A new game begins in the **Central Tower**. Sixteen waypoints,
+one in each tower, one in the Sky Tower and one in each of eight regions, let
+X warp between those he has found. Barriers that only one Maverick's weapon can break seal parts of
 the labyrinth, so each boss you defeat opens more of it. The eight heart tanks,
 four Sub Tanks, four armor capsules and the Hadouken capsule stay where the
 original game hid them. The mod adds one pickup of its own, the **Maverick
@@ -56,8 +56,11 @@ The mod is single-player. Boss Rush takes precedence when both are enabled.
   checkpoints. Lives are kept topped up, so there is no game over.
 - **Sigma's fortress.** Defeating the eighth Maverick plays the original
   fortress reveal and breaks the **SIGMA SEAL** on the top girder of
-  Kuwanger's face, just below his boss door. The fortress then plays its four stages in order and ends with the
-  original ending.
+  Kuwanger's face, just below his boss door. That girder sits high above
+  the doorway into the Sky Tower's waypoint room: walk east out of the
+  doorway, drop onto the girder below it, and climb the ladder at its east
+  end all the way up. The fortress then plays its four stages in order and
+  ends with the original ending.
 
 ![A new game in the Central Tower](screenshots/metroidvania-hub.png)
 
@@ -69,7 +72,8 @@ The mod is single-player. Boss Rush takes precedence when both are enabled.
 
 ## Waypoints
 
-Every tower has a waypoint, and so do eight of the regions. A waypoint is a
+Every tower has a waypoint, and so do the Sky Tower and eight of the regions.
+A waypoint is a
 steel pad in the floor with a pylon at each end. Walk onto one and **WAYPOINT
 FOUND** blinks above X; from then on its lamps glow and a column of light
 rises from it. The Central Tower's waypoint is found from the start.
@@ -95,6 +99,7 @@ checkpoints in that room), and CONTINUE returns there.
 | Region | Waypoints |
 | --- | --- |
 | Towers | Central Tower, Middle Spire, North Spire, South Spire, West Spire, East Tower, Far West Tower |
+| Sky Tower | Sky Tower |
 | Central Highway | Broken Overpass |
 | Snow Field | Frost Ridge |
 | Power Plant | Conduit Works |
@@ -104,9 +109,9 @@ checkpoints in that room), and CONTINUE returns there.
 | Airport | Runway |
 | Ocean | Sunken Wreck |
 
-Each waypoint is named after its room. The Sky Tower, straight up from the
-Central Tower, has none, and neither has Sigma's fortress, whose stages play
-in order.
+Each waypoint is named after its room. The Sky Tower's is near the top of
+Kuwanger's tower, on the floor west of the face where the way turns up toward
+his door. Sigma's fortress has none; its stages play in order.
 
 ![Finding the Middle Spire's waypoint](screenshots/metroidvania-waypoint.png)
 
@@ -126,7 +131,10 @@ wherever you opened it from.
 | **Select**, **Start** or **B** | Close |
 
 The map draws every room where it sits in the labyrinth, in its region's
-color. A room's outline appears once you enter it. Explored screens light up,
+color. It leaves out the screens X can never stand on: solid rock, pockets
+sealed off from the rest of a room, and the half of Kuwanger's stage behind
+the Sky Tower's face (see Limitations). A room's outline appears once you
+enter it. Explored screens light up,
 and X's current screen blinks. Doors are bars on the line where two rooms meet,
 standing on the floor and as tall as the doorway. They are white when open and
 in their barrier's color while sealed. Uncollected items blink
@@ -219,8 +227,10 @@ The rooms join like this (a barrier is named where one seals the door):
   → Chameleon Grove; East Tower → Eagle Airship (laser grid).
 - **Ocean:** Middle Spire → Shallows (debris) → Sunken Wreck → East Tower
   (debris); East Tower → Octopus Deep (debris).
-- **Sigma's fortress:** the top girder of Kuwanger's face (Sigma seal). The
-  door to the Jungle Edge is on a girder lower down the face.
+- **Sigma's fortress:** the top girder of Kuwanger's face (Sigma seal),
+  reached by the ladder that climbs to it from the girder below the Sky
+  Tower's doorway. The door to the Jungle Edge is on a girder lower down the
+  face.
 
 Two Mavericks are open from the start, and each begins a chain:
 
@@ -288,6 +298,10 @@ nor written, and every session starts a new game.
   west edge, behind the tall pillar that stands in front of its first three
   metatile columns. X walks behind the pillar to leave and arrives behind it,
   stepping out a moment later.
+- The first half of Kuwanger's stage, from its start up the shaft inside the
+  tower, is not part of the labyrinth. The Sky Tower is entered on the outer
+  face, and the face floor's opening into that shaft lies behind the stage's
+  own one-way camera lock, so X can't walk into it. The map leaves it out.
 - Armadillo Depths is reached from the Minecart Run without a door. As in the
   original stage, the shaft at the Minecart Run's east end drops X into the
   Depths, which the game places 30 screens to the west. On the map the two
@@ -303,7 +317,8 @@ The mode lives in these files:
   menu, the radar pickup, arrivals, game-flow hooks and the save file.
 - `src/mmx_metroid_world.inc`: the world as data: rooms, the seams that join
   them, the towers, the waypoints, the radar and where it marks each boss,
-  where each boss returns X and which room each checkpoint lies in. It was
+  where each boss returns X, which room each checkpoint lies in and the
+  screens the map leaves out. It was
   produced by a layout script during development. The script is not in the
   repository, so edit the table directly. The Far West Tower was added by
   hand after it. New rooms, seams and waypoints go at the end of their
@@ -317,7 +332,10 @@ The mode lives in these files:
 A room is a rectangle of one stage's level, placed on the world map at an
 offset of its own. A seam joins two room sides; each side records the door's
 line and floor, the checkpoint whose graphics an arrival loads, and the camera
-borders the original stage would have there. The seam also records how tall
+borders the original stage would have there. At the doors on Kuwanger's face
+these are the borders X has above the face's camera triggers, which take in
+the screen west of the face, so X can walk through its doorway into the Sky
+Tower without first climbing past the triggers. The seam also records how tall
 its doorway is for the map: the lower of its two sides' openings above the
 floor, measured up to the first solid metatile and capped at 128 px (a crossing
 reaches X's feet 96 px above the floor). The runtime test measures every
@@ -325,7 +343,10 @@ doorway again and checks it against this value. Crossing a seam leaves through
 the native death exit into a plain stage load, and the arrival hooks below put
 X at the far side. A waypoint records its stage, checkpoint, room and pad
 position; a warp is the same load with the pad as the arrival point and no
-seam side.
+seam side. Like a seam side, a waypoint can also record the camera borders to
+arrive with, for a pad its checkpoint's camera would not show: the Sky Tower's
+does, since Kuwanger's face checkpoint holds the camera to the face floor. A
+death or CONTINUE on that pad brings the same borders.
 
 An arrival also chooses the stage's sprite, background tile and palette sets
 (`$1F08`..`$1F0A`) for the spot X arrives at. In the original game a
@@ -393,9 +414,11 @@ with `SNESRECOMP_APU_MASTER_CLOCK=1 MMX_METROIDVANIA_SAVE_DIR=.` and
 - taking the Maverick Radar on the Far West Tower's base, that every boss it
   marks lies on a screen of the map and that it marks only the Mavericks left,
   the map with its marks, and the tower's ladders from the base to its top door
-- finding a waypoint, the warp menu and its two columns, a warp to each of the 15 waypoints and
-  a death after a warp
-- the map from play and from the pause menu
+- finding a waypoint, the warp menu and its two columns, a warp to each of the 16 waypoints,
+  a death after a warp and a death on the Sky Tower's pad, and walking from
+  the face's Jungle door through the doorway to that pad
+- the map from play and from the pause menu, and that X never stood on a
+  screen the map leaves out
 - snapshots and the save file
 - a boss return with the fortress reveal
 
@@ -408,4 +431,6 @@ explored, or
 `MT_REVEAL=1` to run with the Reveal the whole map option on. Add
 `MT_CONT_MAP=1` to the continue run to stop after continuing and write the
 saved game's map, zoomed in and out (`mt-cont-local.bmp`, `mt-cont-world.bmp`);
-copy any save into the run's folder to see its map.
+copy any save into the run's folder to see its map. `MT_CONT_SCRIPT` (with
+`MT_PLACE` and `MT_EVERY`, as in the first run) drives the continued game with
+an input script instead.

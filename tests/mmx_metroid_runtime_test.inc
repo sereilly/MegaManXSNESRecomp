@@ -259,6 +259,12 @@ static void metroid_continue_checks(void) {
     mv_bmp("mt-cont-world.bmp");
     return;
   }
+  if (getenv("MT_CONT_SCRIPT")) {
+    /* Probe: drive the continued save, optionally from MT_PLACE. */
+    if (getenv("MT_PLACE")) { unsigned x = 0, f = 0; sscanf(getenv("MT_PLACE"), "%u.%u", &x, &f); mt_place(x, f); }
+    mt_run_script(getenv("MT_CONT_SCRIPT"), "mt-cont", getenv("MT_EVERY") ? (unsigned)atoi(getenv("MT_EVERY")) : 20);
+    return;
+  }
   const MmxMetroidSide *home = mt_side(MT_HOME_SEAM, 1);
   check(g_ram[0x1f7a] == home->stage && mt_near(0xbad, mt_arrive_x(home), 2) && mt_floor_near(home->floor - 17u),
       "CONTINUE returns to the saved station");
@@ -275,11 +281,24 @@ static void metroid_continue_checks(void) {
     check(MmxMetroidUpgradeOwned(&st, MMX_METROID_UPGRADE_RADAR), "CONTINUE restores the Maverick Radar");
   }
   /* With all eight Mavericks down, the girder on Kuwanger's face reaches the
-   * fortress. */
+   * fortress. X gets there as a player does: from the Sky Tower's pad east
+   * through the doorway, down onto the face's top girder and up its ladder. */
   unsigned sigma = mt_sigma_seam();
   check(MmxMetroidSeamAt(sigma)->lock == MMX_METROID_LOCK_ALL && MmxMetroidSeamOpen(&st, g_ram, sigma),
       "the fortress seam is open after CONTINUE");
-  check(mt_teleport(sigma * 2), "Kuwanger's face loads at the fortress girder");
+  {
+    unsigned sky = MMX_METROID_NONE;
+    for (unsigned i = 0; i < MmxMetroidWaypointCount(); ++i) if (MmxMetroidWaypointAt(i)->room == 8) sky = i;
+    check(sky != MMX_METROID_NONE, "the Sky Tower has a waypoint");
+    MmxMetroidState m = mt_state();
+    m.waypoints |= (uint16_t)(1u << sky); m.warp_menu = (uint8_t)(sky + 1); MmxMetroidSetState(&m);
+    frame(SNES_PAD_A);
+    check(mt_wait(1500), "a warp reaches the Sky Tower's pad");
+    mt_idle(30);
+    mt_walk_to(1720);
+    check(mt_floor_near(1104 - 17u), "east through the doorway, X drops onto the face's top girder");
+    check(mt_climb(mt_side(sigma, 0)->floor), "a ladder climbs from the face's top girder to the fortress girder");
+  }
   int open_face = mt_opening(mt_side(sigma, 0));
   mv_bmp("mt-face-exit.bmp");
   check(mt_seam(sigma, 0, "mt-fortress"), "the girder on Kuwanger's face leads into Sigma's fortress");
@@ -629,9 +648,10 @@ static void metroid_runtime_checks(void) {
         frame(SNES_PAD_A);
         bool ok = mt_wait(1500);
         mt_idle(30);
-        int on_screen = (int)mv_word(0xbb0) - (int)mv_word(0x1e50);
+        int on_screen = (int)mv_word(0xbb0) - (int)mv_word(0x1e50), on_x = (int)mv_word(0xbad) - (int)mv_word(0x1e4d);
         ok = ok && g_ram[0x1f7a] == w->stage && mt_near(0xbad, w->x, 3) && mt_floor_near(w->floor - 17u) &&
-            mt_state().room == w->room && MmxMetroidWaypointUnder(g_ram) == i && on_screen > 16 && on_screen < 224;
+            mt_state().room == w->room && MmxMetroidWaypointUnder(g_ram) == i && on_screen > 16 && on_screen < 224 &&
+            on_x > 16 && on_x < 240;
         char bmp[48];
         snprintf(bmp, sizeof bmp, "mt-warp-%02u.bmp", i);
         mv_bmp(bmp);
@@ -657,6 +677,48 @@ static void metroid_runtime_checks(void) {
       mv_status("respawned after a warp");
       check(there && died && g_ram[0x1f7a] == w->stage && mt_near(0xbad, w->x, 3) && mt_floor_near(w->floor - 17u),
             "a death after a warp restarts X on the pad he warped to");
+      /* The Sky Tower's pad, west of the face's top, brings its own camera
+       * borders, which a death there brings back: the face's checkpoint
+       * would hold the camera to the face floor. */
+      unsigned sky = MMX_METROID_NONE;
+      for (unsigned i = 0; i < MmxMetroidWaypointCount(); ++i) if (MmxMetroidWaypointAt(i)->room == 8) sky = i;
+      const MmxMetroidWaypoint *sw = MmxMetroidWaypointAt(sky);
+      bool sky_ok = sw != NULL;
+      if (sky_ok) {
+        m = mt_state(); m.warp_menu = (uint8_t)(sky + 1); MmxMetroidSetState(&m);
+        frame(SNES_PAD_A);
+        sky_ok = mt_wait(1500);
+        mt_idle(30);
+        mt_kill();
+        died = false;
+        for (unsigned t = 0; t < 900 && !(died && mt_playing()); ++t) {
+          frame(0); if (g_ram[0xd3] != 4 || !mt_playing()) died = true;
+        }
+        mt_idle(30);
+        mv_status("respawned on the Sky Tower's pad");
+        mv_bmp("mt-sky-pad.bmp");
+        int on_x = (int)mv_word(0xbad) - (int)mv_word(0x1e4d);
+        sky_ok = sky_ok && died && g_ram[0x1f7a] == 7 && mt_near(0xbad, sw->x, 3) && mt_floor_near(sw->floor - 17u) &&
+            mv_word(0x1e56) == sw->cam[0] && on_x > 16 && on_x < 240;
+      }
+      check(sky_ok, "the Sky Tower has a waypoint, and a death on its pad restarts X there in view");
+      /* Arriving at the face's Jungle door, above the face's camera
+       * triggers, X can still walk through the doorway west of the face
+       * into the pad's screen. */
+      unsigned jungle = MMX_METROID_NONE;
+      for (unsigned k = 0; k < MmxMetroidSeamCount(); ++k)
+        if (mt_side(k, 0)->room == 8 && MmxMetroidSeamAt(k)->lock != MMX_METROID_LOCK_ALL) jungle = k;
+      bool walk_in = jungle != MMX_METROID_NONE && mt_teleport(jungle * 2);
+      if (walk_in) {
+        mt_place(1556, 944); /* the doorway's floor, on the face's west wall */
+        for (int t = 0; t < 120; ++t) frame(SNES_PAD_LEFT);
+        mt_idle(20);
+        mv_status("walked in from the face");
+        mv_bmp("mt-sky-door.bmp");
+        int on_x = (int)mv_word(0xbad) - (int)mv_word(0x1e4d);
+        walk_in = mv_word(0xbad) < sw->x + 32 && mt_floor_near(sw->floor - 17u) && on_x > 16 && on_x < 240;
+      }
+      check(walk_in, "after the face's Jungle door, X walks through the doorway to the Sky Tower's pad");
       MmxMetroidState back = mt_state(); back.waypoints = 3; MmxMetroidSetState(&back);
     }
     mt_teleport(MT_HOME_SEAM * 2);
@@ -746,6 +808,25 @@ static void metroid_runtime_checks(void) {
   mv_bmp("mt-after-boss.bmp");
   /* Home for the continue run: the Snow Field's door from the tower. */
   check(mt_teleport(MT_HOME_SEAM * 2 + 1), "the Snow Field loads at its door");
+
+  /* Every screen X has stood on in this run, through every seam, tower,
+   * warp and the Mine's drop, is one the map shows. The Sky Tower shows the
+   * face and the way to Kuwanger's door, not his stage's first half. */
+  {
+    MmxMetroidState st = mt_state();
+    unsigned bad = 0;
+    for (unsigned stage = 0; stage < MMX_METROID_STAGES; ++stage)
+      for (unsigned y = 0; y < 32; ++y)
+        for (unsigned x = 0; x < 32; ++x)
+          if (MmxMetroidVisited(&st, stage, x, y) && (MmxMetroidHiddenScreens(stage, y) >> x & 1)) {
+            printf("  FAIL X stood on stage %u screen (%u,%u), which the map leaves out%c", stage, x, y, 10);
+            ++bad;
+          }
+    check(!bad, "X never stands on a screen the map leaves out");
+    check(MmxMetroidRoomScreen(8, 6, 5) && MmxMetroidRoomScreen(8, 5, 2) && MmxMetroidRoomScreen(8, 7, 0) &&
+        !MmxMetroidRoomScreen(8, 5, 12) && !MmxMetroidRoomScreen(8, 0, 23),
+        "the Sky Tower's map shows its face and Kuwanger's door, not the first half of his stage");
+  }
 
   /* Seams stay inert while a scripted sequence ($1F7F, the ending's ride)
    * runs. */

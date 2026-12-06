@@ -359,7 +359,7 @@ static void pause_hint(Canvas *c) {
 /* ------------------------------------------------------------------ map -- */
 
 static const uint8_t *rom; static size_t rom_size;
-static uint32_t layout[MMX_METROID_STAGES][32]; /* non-void screens, row bitmasks */
+static uint32_t layout[MMX_METROID_STAGES][32]; /* map screens: non-void, less the hidden ones; row bitmasks */
 static bool layout_ready[MMX_METROID_STAGES];
 void MmxMetroidSetRom(const uint8_t *data, size_t size) {
   if ((size & 0x7fff) == 512) { data += 512; size -= 512; }
@@ -388,6 +388,7 @@ static const uint32_t *stage_layout(unsigned stage) {
     }
     q += 2;
   }
+  for (unsigned y = 0; y < 32; ++y) layout[stage][y] &= ~MmxMetroidHiddenScreens(stage, y);
   return layout[stage];
 }
 bool MmxMetroidRoomScreen(unsigned room, unsigned x, unsigned y) {

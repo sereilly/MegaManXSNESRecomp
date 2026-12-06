@@ -35,7 +35,7 @@ enum {
  * stage at the checkpoint whose graphics and camera suit the door. */
 typedef struct Tower { uint8_t room, col, top, bottom, phase, cap; } Tower;
 typedef struct TowerExit { uint8_t tower, row, mrow, west; } TowerExit; /* mrow: the girder's metatile row */
-typedef struct FaceExit { uint8_t row, mrow; } FaceExit;
+typedef struct FaceExit { uint8_t row, mrow, ladder; } FaceExit; /* ladder: its metatile column, 0 for none */
 #include "mmx_metroid_world.inc"
 _Static_assert(SEAM_COUNT <= 64, "unlocked is a 64-bit mask");
 _Static_assert(WAYPOINT_COUNT <= 16, "waypoints is a 16-bit mask");
@@ -66,6 +66,12 @@ void MmxMetroidStartPoint(unsigned *stage, unsigned *x, unsigned *y) {
 unsigned MmxMetroidSeamCount(void) { return SEAM_COUNT; }
 const MmxMetroidSeam *MmxMetroidSeamAt(unsigned i) { return i < SEAM_COUNT ? seams + i : NULL; }
 static const MmxMetroidSide *side_at(unsigned index) { return &seams[index / 2].side[index & 1]; }
+uint32_t MmxMetroidHiddenScreens(unsigned stage, unsigned row) {
+  uint32_t columns = 0;
+  for (unsigned i = 0; i < HIDDEN_ROWS; ++i)
+    if (hidden_screens[i].stage == stage && hidden_screens[i].row == row) columns |= hidden_screens[i].columns;
+  return columns;
+}
 unsigned MmxMetroidRoomCount(void) { return ROOM_COUNT; }
 const MmxMetroidRoom *MmxMetroidRoomAt(unsigned i) { return i < ROOM_COUNT ? rooms + i : NULL; }
 unsigned MmxMetroidRoomIndex(unsigned stage, unsigned x, unsigned y) {
@@ -132,12 +138,16 @@ bool MmxMetroidSeamOpen(const MmxMetroidState *s, const uint8_t *r, unsigned sea
  * top. The Central Tower's top girder has a ladder up through the floor
  * under Kuwanger's face, and the face gets girders out to its edge for the
  * Jungle and, at its top beside Kuwanger's door, Sigma's fortress. The
- * screens are built on the host, merged where identical and written into
- * stage 7's unused screen slots on every load of the stage. */
+ * fortress girder hangs in the sky above the doorway into the Sky Tower, out
+ * of reach of the face's wall kicks, so a ladder climbs to it from the
+ * girder below. The screens are built on the host, merged where identical
+ * and written into stage 7's unused screen slots on every load of the
+ * stage. */
 enum {
   FACE_COL = 6, FACE_FLOOR_SCREEN = 0x14,
   MT_RAIL = 0x09a, MT_GIRDER_EVEN = 0x0af, MT_GIRDER_ODD = 0x099, MT_LADDER_TOP = 0x09d,
   MT_LADDER_L = 0x0a3, MT_LADDER = 0x0a4, MT_LADDER_R = 0x0a5, MT_RAIL_END = 0x0aa,
+  MT_RAIL_GAP_L = 0x0a0, MT_RAIL_GAP_R = 0x0a1, /* the railing's ends beside a ladder top */
 };
 static const uint8_t face_pattern[6] = {0x0a, 0x0c, 0x0e, 0x0f, 0x10, 0x12}; /* face rows 4..9 */
 /* The face's own screens by row, from its top (row 2) to the floor above the
@@ -152,6 +162,7 @@ enum { MAX_CELLS = 128 };
 typedef struct Build {
   unsigned count, slots;
   uint8_t col[MAX_CELLS], row[MAX_CELLS], slot[MAX_CELLS];
+  bool native_bg[MAX_CELLS]; /* keeps the layout's own background screen */
   uint16_t mt[MAX_CELLS][256];
 } Build;
 static Build build;
@@ -166,7 +177,7 @@ static uint16_t *new_cell(unsigned col, unsigned row) {
   if (s) return s;
   if (build.count >= MAX_CELLS) { build_failed = true; return build.mt[MAX_CELLS - 1]; }
   unsigned i = build.count++;
-  build.col[i] = (uint8_t)col; build.row[i] = (uint8_t)row;
+  build.col[i] = (uint8_t)col; build.row[i] = (uint8_t)row; build.native_bg[i] = false;
   memset(build.mt[i], 0, sizeof(build.mt[i]));
   return build.mt[i];
 }
@@ -259,6 +270,35 @@ static void cap(uint16_t *s) {
     for (unsigned c = 0; c < 16; ++c) set(s, m, c, c == 0 ? 0x08a : c == 1 ? 0x08b : m == 12 ? 0x0e2 : 0x0e3);
 }
 
+/* A face screen to edit, copied from the native one the first time; it keeps
+ * the face's own background. */
+static uint16_t *face_cell(const uint8_t *r, unsigned row) {
+  uint16_t *s = cell_at(FACE_COL, row);
+  if (s) return s;
+  unsigned before = build.count;
+  s = new_cell(FACE_COL, row);
+  copy_native(s, r, face_screens[row]);
+  if (build.count > before) build.native_bg[build.count - 1] = true;
+  return s;
+}
+/* A ladder from an exit's girder down to the next girder below, which X
+ * reaches on the face's own ladders and wall kicks. */
+static void face_ladder(const uint8_t *r, const FaceExit *e) {
+  unsigned col = e->ladder;
+  uint16_t *s = cell_at(FACE_COL, e->row);
+  if (!s || col < 1 || col > 14) return;
+  set(s, e->mrow, col, MT_LADDER_TOP);
+  set(s, e->mrow - 1, col - 1, MT_RAIL_GAP_L); set(s, e->mrow - 1, col, 0); set(s, e->mrow - 1, col + 1, MT_RAIL_GAP_R);
+  for (unsigned gy = e->row * 16u + e->mrow + 1; gy < 10 * 16u; ++gy) {
+    uint16_t *c = face_cell(r, gy / 16);
+    unsigned m = gy % 16;
+    if (!mt_open(get(c, m, col))) break;
+    set(c, m, col, MT_LADDER);
+    if (mt_open(get(c, m, col - 1))) set(c, m, col - 1, MT_LADDER_L);
+    if (mt_open(get(c, m, col + 1))) set(c, m, col + 1, MT_LADDER_R);
+  }
+}
+
 static void compose_towers(const uint8_t *r) {
   build.count = 0; build_failed = false;
   for (unsigned i = 0; i < TOWER_COUNT; ++i) {
@@ -287,6 +327,8 @@ static void compose_towers(const uint8_t *r) {
     copy_native(s, r, face_screens[row]);
     extend_girder(s, face_exits[i].mrow);
   }
+  for (unsigned i = 0; i < sizeof(face_exits) / sizeof(*face_exits); ++i)
+    if (face_exits[i].row >= 2 && face_exits[i].row <= 9 && face_exits[i].ladder) face_ladder(r, &face_exits[i]);
 }
 static bool screen_equal(unsigned a, unsigned b) { return !memcmp(build.mt[a], build.mt[b], sizeof(build.mt[a])); }
 static void write_screen(uint8_t *r, unsigned slot, const uint16_t *s) {
@@ -304,7 +346,7 @@ static void place_towers(uint8_t *r) {
     else { build_failed = true; build.slot[i] = 0; continue; }
     if (j == i) write_screen(r, build.slot[i], build.mt[i]);
     r[0xe800 + build.row[i] * 32 + build.col[i]] = build.slot[i];
-    r[0xec00 + build.row[i] * 32 + build.col[i]] = (build.row[i] & 1) ? 0x0a : 0x09; /* background: the face's sky */
+    if (!build.native_bg[i]) r[0xec00 + build.row[i] * 32 + build.col[i]] = (build.row[i] & 1) ? 0x0a : 0x09; /* background: the face's sky */
   }
   /* The face floor, a native screen edited in place: the same ladder every
    * time. */
@@ -737,9 +779,21 @@ static void checkpoint_hook(CpuState *cpu, uint32_t pc) {
   g_ram[0x1f81] = state.target_cp; g_ram[0x1f82] = 0;
 }
 
+/* The waypoint whose pad X stands on with his feet at `feet`, or
+ * MMX_METROID_NONE. */
+static unsigned waypoint_near(unsigned stage, int x, int feet) {
+  for (unsigned i = 0; i < WAYPOINT_COUNT; ++i) {
+    const MmxMetroidWaypoint *w = waypoints + i;
+    if (w->stage == stage && abs(x - (int)w->x) <= 14 && abs(feet - (int)w->floor) <= 3) return i;
+  }
+  return MMX_METROID_NONE;
+}
+
 /* $80:9DF8, on every stage load and respawn, after the checkpoint camera and
  * before the first full screen draw: build the towers and the native stage
- * edits, then aim the camera at the arrival point so the draw shows it. */
+ * edits, then aim the camera at the arrival point so the draw shows it. An
+ * arrival through a seam side, or on a pad (a warp, a death or CONTINUE
+ * there), takes that side's or pad's camera borders where it has them. */
 static void camera_hook(CpuState *cpu, uint32_t pc) {
   (void)cpu; (void)pc;
   if (!MmxMetroidActive()) return;
@@ -762,6 +816,10 @@ static void camera_hook(CpuState *cpu, uint32_t pc) {
   if (state.arrive_side < SIDE_COUNT) {
     const MmxMetroidSide *d = side_at(state.arrive_side);
     if (d->stage == stage && (d->cam[0] | d->cam[1] | d->cam[2] | d->cam[3])) set_borders(g_ram, d->cam);
+  } else {
+    unsigned pad = waypoint_near(stage, state.arrive_x, state.arrive_y + 17);
+    const MmxMetroidWaypoint *w = pad < WAYPOINT_COUNT ? waypoints + pad : NULL;
+    if (w && (w->cam[0] | w->cam[1] | w->cam[2] | w->cam[3])) set_borders(g_ram, w->cam);
   }
   state.room = (uint8_t)MmxMetroidRoomIndex(stage, state.arrive_x, state.arrive_y);
   clamping = false; /* the stage has just set its borders */
@@ -963,13 +1021,7 @@ bool MmxMetroidWaypointFound(const MmxMetroidState *s, unsigned i) {
   return i < WAYPOINT_COUNT && (i == HOME_WAYPOINT || (s->waypoints >> i & 1));
 }
 unsigned MmxMetroidWaypointUnder(const uint8_t *r) {
-  unsigned stage = r[0x1f7a];
-  int px = (int)word(r, 0xbad), feet = (int)word(r, 0xbb0) + 17;
-  for (unsigned i = 0; i < WAYPOINT_COUNT; ++i) {
-    const MmxMetroidWaypoint *w = waypoints + i;
-    if (w->stage == stage && abs(px - (int)w->x) <= 14 && abs(feet - (int)w->floor) <= 3) return i;
-  }
-  return MMX_METROID_NONE;
+  return waypoint_near(r[0x1f7a], (int)word(r, 0xbad), (int)word(r, 0xbb0) + 17);
 }
 static unsigned next_found(unsigned from, int step) {
   unsigned i = from;

@@ -123,6 +123,7 @@ typedef struct MmxMetroidSeam {
 typedef struct MmxMetroidWaypoint {
   uint8_t stage, cp, room;
   uint16_t x, floor;
+  uint16_t cam[4]; /* arrival camera borders, as a seam side's; all 0: the checkpoint's */
 } MmxMetroidWaypoint;
 typedef struct MmxMetroidItem {
   uint8_t stage, kind, mask; /* kind: 1 heart, 2 sub tank, 3 armor, 4 secret */
@@ -155,6 +156,9 @@ const MmxMetroidRoom *MmxMetroidRoomAt(unsigned index);
 unsigned MmxMetroidRoomIndex(unsigned stage, unsigned x, unsigned y);
 /* Whether screen (x, y) of the room's stage is part of the room on the map. */
 bool MmxMetroidRoomScreen(unsigned room, unsigned x, unsigned y);
+/* Screens of a stage's layout row that X can never stand on, which the map
+ * leaves out: bit x for layout column x. */
+uint32_t MmxMetroidHiddenScreens(unsigned stage, unsigned row);
 /* The name and color of the room holding a stage position. */
 const char *MmxMetroidRegionName(unsigned stage, unsigned x, unsigned y, uint32_t *color);
 unsigned MmxMetroidWaypointCount(void);

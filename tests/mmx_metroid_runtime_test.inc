@@ -1,6 +1,8 @@
 /* ROM-backed checks for Metroidvania mode: a new game in the Central Tower,
  * every seam of the room labyrinth crossed both ways, climbing the towers,
- * the Mine's drop between two of its rooms, the Cruiziler's shaft from the
+ * the Mine's drop between two of its rooms, pits that drop into the rooms
+ * beneath them and the ladders and walls that climb back, the towers'
+ * enemies, the Cruiziler's shaft from the
  * Sunken Wreck down into the den under the Octopus Deep, sealed barriers,
  * arrivals inside a zone line's stretch (Storm Eagle's hovering platforms),
  * the Maverick Radar and the Item Radar, the map from play and from the pause
@@ -74,14 +76,18 @@ static unsigned mt_tile(unsigned x, unsigned y) {
 /* Whether the loaded stage's metatile at a level position is solid:
  * collision class $30 and up, from $86:8EE0 + stage*3 (water and ladders are
  * lower). -1 without a ROM. */
-static int mt_solid(unsigned stage, unsigned x, unsigned y) {
+static int mt_class(unsigned stage, unsigned x, unsigned y) {
   size_t n = 0;
   const uint8_t *rom = MmxMetroidRom(&n);
   size_t dir = 0x30ee0 + stage * 3u;
   if (!rom || dir + 3 > n) return -1;
   uint32_t table = rom[dir] | rom[dir + 1] << 8 | (uint32_t)rom[dir + 2] << 16;
   size_t at = ((table >> 16) & 0x7f) * 0x8000u + (table & 0x7fff) + mt_tile(x, y);
-  return at < n && (rom[at] & 63) >= 0x30;
+  return at < n ? rom[at] & 63 : -1;
+}
+static int mt_solid(unsigned stage, unsigned x, unsigned y) {
+  int k = mt_class(stage, x, y);
+  return k < 0 ? -1 : k >= 0x30;
 }
 /* A door's opening in the loaded stage: the space above its floor, over the
  * two metatile columns inside the seam line, up to the first solid metatile,
@@ -115,8 +121,15 @@ static uint16_t mt_east_kick(int t) { return (uint16_t)(SNES_PAD_RIGHT | (t % 16
 static void mt_clear_enemies(void) { for (unsigned e = 0xe68; e < 0xe68 + 15 * 0x40; e += 0x40) g_ram[e] = 0; }
 /* Climb a tower by its ladders, as a player would: from the girder X stands
  * on, walk to a ladder that comes down onto it and climb, until X stands on
- * the floor at `floor` or higher. */
+ * the floor at `floor` or higher. X is kept invulnerable on the way: a Ladder
+ * Yadder riding a ladder would knock him off it again and again. */
+static bool mt_climb_ladders(unsigned floor);
 static bool mt_climb(unsigned floor) {
+  bool ok = mt_climb_ladders(floor);
+  g_ram[0xbd8] &= (uint8_t)~0x80;
+  return ok;
+}
+static bool mt_climb_ladders(unsigned floor) {
   unsigned column = mv_word(0xbad) & ~255u;
   for (int step = 0; step < 80; ++step) {
     unsigned feet = mv_word(0xbb0) + 17;
@@ -127,10 +140,12 @@ static bool mt_climb(unsigned floor) {
       if (mt_tile((unsigned)x, feet - 16) == 0x0a4 && (best < 0 || abs(x - px) < abs(best - px))) best = x;
     }
     if (best < 0) { mv_status("  no ladder"); return false; }
-    mt_walk_to(best);
+    for (int t = 0; t < 600 && abs((int)mv_word(0xbad) - best) > 2; ++t)
+      mt_frame_safe((int)mv_word(0xbad) < best ? SNES_PAD_RIGHT : SNES_PAD_LEFT);
+    for (int t = 0; t < 4; ++t) mt_frame_safe(0);
     unsigned still = 0, last = feet;
     for (int t = 0; t < 600 && still < 10; ++t) {
-      frame(SNES_PAD_UP);
+      mt_frame_safe(SNES_PAD_UP);
       unsigned now = mv_word(0xbb0) + 17;
       still = now == last && now < feet && !g_ram[0xbaa] ? still + 1 : 0;
       last = now;
@@ -149,6 +164,34 @@ static unsigned mt_find_seam(const char *a, const char *b) {
       return k;
   fprintf(stderr, "no seam %s / %s%c", a, b, 10);
   exit(1);
+}
+/* The first pit in room `a` that drops into room `b`, and the first way up
+ * from room `a` to room `b`, by name. */
+static unsigned mt_find_drop(const char *a, const char *b) {
+  for (unsigned k = 0; k < MmxMetroidDropCount(); ++k)
+    if (!strcmp(MmxMetroidRoomAt(MmxMetroidDropAt(k)->room)->name, a) && !strcmp(MmxMetroidRoomAt(MmxMetroidDropAt(k)->to)->name, b))
+      return k;
+  fprintf(stderr, "no drop %s / %s%c", a, b, 10);
+  exit(1);
+}
+static unsigned mt_find_climb(const char *a, const char *b) {
+  for (unsigned k = 0; k < MmxMetroidClimbCount(); ++k)
+    if (!strcmp(MmxMetroidRoomAt(MmxMetroidClimbAt(k)->room)->name, a) && !strcmp(MmxMetroidRoomAt(MmxMetroidClimbAt(k)->to)->name, b))
+      return k;
+  fprintf(stderr, "no climb %s / %s%c", a, b, 10);
+  exit(1);
+}
+/* Wait out a drop or climb's load; X then stands at its arrival. */
+static bool mt_await_load(void) {
+  for (int t = 0; t < 60 && mt_state().pending == MMX_METROID_IDLE; ++t) frame(0);
+  if (mt_state().pending == MMX_METROID_IDLE) return false;
+  bool ok = mt_wait(1500);
+  mt_idle(30);
+  return ok;
+}
+static bool mt_on_screen(void) {
+  int dx = (int)mv_word(0xbad) - (int)mv_word(0x1e4d), dy = (int)mv_word(0xbb0) - (int)mv_word(0x1e50);
+  return dx > 8 && dx < 248 && dy > 16 && dy < 224;
 }
 /* The fortress seam, sealed until all eight Mavericks are down. */
 static unsigned mt_sigma_seam(void) {
@@ -328,18 +371,21 @@ static bool mt_arrive_at(unsigned stage, unsigned cp, unsigned x, unsigned floor
 static void metroid_continue_checks(void) {
   char path[512];
   check(mt_save_file(path, sizeof(path)), "a save from the previous run exists");
-  /* MT_SAVE_V3=1: first rewrite the save as version 3, the layout before
-   * waypoints (no waypoint word; its checksum where the word begins). */
-  bool v3 = getenv("MT_SAVE_V3") != NULL;
-  if (v3) {
-    uint8_t image[1728] = {0};
+  /* MT_SAVE_V3=1 or MT_SAVE_V4=1: first rewrite the save as version 3, the
+   * layout before waypoints (no waypoint word; its checksum where the word
+   * begins), or as version 4, the layout before the drops and climbs used
+   * (its checksum where they begin). */
+  bool v3 = getenv("MT_SAVE_V3") != NULL, v4 = !v3 && getenv("MT_SAVE_V4") != NULL;
+  if (v3 || v4) {
+    uint8_t image[1736] = {0};
     FILE *f = fopen(path, "rb"); size_t got = f ? fread(image, 1, sizeof(image), f) : 0; if (f) fclose(f);
-    check(got == sizeof(image) && image[8] == 4, "the previous run wrote a version 4 save");
-    image[8] = 3;
+    check(got == sizeof(image) && image[8] == 5, "the previous run wrote a version 5 save");
+    unsigned body = v3 ? 1720 : 1724;
+    image[8] = v3 ? 3 : 4;
     uint32_t h = 2166136261u;
-    for (unsigned i = 0; i < 1720; ++i) h = (h ^ image[i]) * 16777619u;
-    memcpy(image + 1720, &h, 4);
-    f = fopen(path, "wb"); if (f) { fwrite(image, 1, 1724, f); fclose(f); }
+    for (unsigned i = 0; i < body; ++i) h = (h ^ image[i]) * 16777619u;
+    memcpy(image + body, &h, 4);
+    f = fopen(path, "wb"); if (f) { fwrite(image, 1, body + 4, f); fclose(f); }
   }
   MmxMetroidSetEnabled(true); MmxMetroidConfigure(MMX_METROID_MAP_SELECT, false);
   bool prompt = false;
@@ -384,6 +430,14 @@ static void metroid_continue_checks(void) {
     check((st.waypoints & 3) == 3, "CONTINUE restores the waypoints found");
     check(MmxMetroidUpgradeOwned(&st, MMX_METROID_UPGRADE_RADAR) && MmxMetroidUpgradeOwned(&st, MMX_METROID_UPGRADE_ITEM_RADAR),
           "CONTINUE restores the Maverick Radar and the Item Radar");
+  }
+  {
+    /* The first run fell through the Highway Ramp's crack and climbed the
+     * Scrap Yard's ladder. */
+    unsigned drop = mt_find_drop("HIGHWAY RAMP", "SCRAP YARD"), climb = mt_find_climb("SCRAP YARD", "HIGHWAY RAMP");
+    if (v3 || v4) check(!st.drops_used && !st.climbs_used, "an older save continues with no drop or climb used");
+    else check((st.drops_used >> drop & 1) && (st.climbs_used >> climb & 1) && MmxMetroidMapShowsDrop(&st, drop) &&
+                   MmxMetroidMapShowsClimb(&st, climb), "CONTINUE restores the drops and climbs used, and the map draws them");
   }
   /* With all eight Mavericks down, the girder on Kuwanger's face reaches the
    * fortress. X gets there as a player does: from the Sky Tower's pad east
@@ -446,6 +500,9 @@ static void metroid_runtime_checks(void) {
     if (getenv("MT_UNLOCK")) {
       MmxMetroidState u = mt_state(); u.unlocked = strtoull(getenv("MT_UNLOCK"), NULL, 0); MmxMetroidSetState(&u);
     }
+    if (getenv("MT_VISIT")) { /* every screen explored: every climb open */
+      MmxMetroidState u = mt_state(); memset(u.visited, 0xff, sizeof u.visited); MmxMetroidSetState(&u);
+    }
     if (getenv("MT_SIDE")) {
       unsigned index = (unsigned)atoi(getenv("MT_SIDE"));
       bool ok = mt_teleport(index);
@@ -478,6 +535,11 @@ static void metroid_runtime_checks(void) {
       if (!mt_arrive_at(st, cp, x, f, face)) printf("  arrival FAILED%c", 10);
       mv_status("  arrived");
       if (getenv("MT_ADUMP")) { FILE *f = fopen(getenv("MT_ADUMP"), "wb"); if (f) { fwrite(g_ram, 1, 0x20000, f); fclose(f); } }
+      if (getenv("MT_TOWER_ENEMIES"))
+        for (unsigned i = 0; i < MmxMetroidTowerEnemyCount(); ++i) {
+          const MmxMetroidTowerEnemy *e = MmxMetroidTowerEnemyAt(i);
+          printf("  tower enemy %u: tower %u id %02x at (%u,%u)%c", i, e->tower, e->id, e->x, e->y, 10);
+        }
     }
     if (getenv("MT_BORDERS")) {
       /* l.r.t.b written as the stage's own camera borders, so MT_PLACE can
@@ -707,6 +769,123 @@ static void metroid_runtime_checks(void) {
               on_screen > 0 && on_screen < 224,
           "the drop off the Minecart Run lands X in the Armadillo Depths, on screen");
     mv_bmp("mt-mine-drop.bmp");
+    mt_teleport(MT_HOME_SEAM * 2);
+  }
+
+  /* Pits that lead down, and the ways back up. The ladder from the end of the
+   * Scrap Yard's conveyor stands from the start and climbs to the Highway
+   * Ramp, explored or not; a crack in the ramp drops X back onto the
+   * conveyor. The map draws each way as a dashed line once X has been
+   * through it: having seen both its ends is not enough. */
+  {
+    const unsigned drop = mt_find_drop("HIGHWAY RAMP", "SCRAP YARD"), climb = mt_find_climb("SCRAP YARD", "HIGHWAY RAMP");
+    const MmxMetroidDrop *d = MmxMetroidDropAt(drop);
+    const MmxMetroidClimb *c = MmxMetroidClimbAt(climb);
+    const unsigned ladder_x = c->x0, ladder_y = c->top + 40u;
+    MmxMetroidState seen = mt_state(), fresh = seen;
+    fresh.drops_used = fresh.climbs_used = 0;
+    memset(fresh.visited, 0xff, sizeof fresh.visited);
+    check(!MmxMetroidMapShowsDrop(&fresh, drop) && !MmxMetroidMapShowsClimb(&fresh, climb),
+          "with every screen explored but neither way used, the map shows neither the crack's drop nor the ladder");
+    memset(fresh.visited, 0, sizeof fresh.visited); MmxMetroidSetState(&fresh);
+    check(mt_arrive_at(d->stage, d->cp, (d->lx0 + d->lx1) / 2u, d->floor, 1) && mt_class(d->stage, ladder_x, ladder_y) == 0x12,
+          "the Scrap Yard's ladder stands before the Highway Ramp has been seen");
+    /* The conveyor carries X east, to the ladder at its end. */
+    for (int t = 0; t < 600 && mt_state().pending == MMX_METROID_IDLE; ++t) {
+      unsigned px = mv_word(0xbad);
+      mt_frame_safe(px + 4 < ladder_x ? SNES_PAD_RIGHT : px > ladder_x + 8 ? SNES_PAD_LEFT : SNES_PAD_UP);
+    }
+    bool up = mt_await_load();
+    mv_status("ramp");
+    check(up && g_ram[0x1f7a] == c->stage && MmxMetroidRoomIndex(c->stage, mv_word(0xbad), mv_word(0xbb0)) == c->to &&
+              mt_near(0xbad, c->x, 2) && mt_floor_near(c->floor - 17u),
+          "the Scrap Yard's ladder climbs up to the Highway Ramp, unexplored until then");
+    MmxMetroidState now = mt_state();
+    check(MmxMetroidMapShowsClimb(&now, climb) && !MmxMetroidMapShowsDrop(&now, drop),
+          "then the map shows the ladder, but not the crack's drop: X has not been down it");
+    /* Into the crack, not over it: it is two metatiles wide. */
+    for (int t = 0; t < 400 && mt_state().pending == MMX_METROID_IDLE; ++t)
+      mt_frame_safe(mv_word(0xbad) < (d->x0 + d->x1) / 2u ? SNES_PAD_RIGHT : 0);
+    bool down = mt_await_load();
+    mv_status("scrap yard");
+    unsigned room = MmxMetroidRoomIndex(g_ram[0x1f7a], mv_word(0xbad), mv_word(0xbb0));
+    check(down && g_ram[0x1f7a] == d->stage && room == d->to && mt_floor_near(d->floor - 17u) && mt_on_screen(),
+          "falling through the Highway Ramp's crack lands X on the Scrap Yard's conveyor, on screen");
+    mv_bmp("mt-pit-drop.bmp");
+    now = mt_state();
+    check(MmxMetroidMapShowsDrop(&now, drop), "after the fall, the map shows the crack's drop too");
+    frame(SNES_PAD_SELECT); frame(0);
+    if (!mt_state().map_zoom) { frame(SNES_PAD_L); frame(0); }
+    mt_idle(4);
+    check(mt_state().map_open && mt_state().map_zoom, "the zoomed map opens over the Scrap Yard");
+    mv_bmp("mt-map-paths.bmp");
+    frame(SNES_PAD_SELECT); frame(0); frame(0);
+    check(!mt_state().map_open, "and closes");
+    MmxMetroidState s = mt_state();
+    for (size_t k = 0; k < sizeof s.visited; ++k) ((uint8_t *)s.visited)[k] |= ((const uint8_t *)seen.visited)[k];
+    MmxMetroidSetState(&s);
+    g_ram[0xbd8] &= (uint8_t)~0x80;
+  }
+
+  /* The Airport Terminal's west pit drops X into the Shallows; from where he
+   * lands, jumping west up the sand and kicking up the wall of the pillar
+   * that hangs from the surface climbs back into the terminal. */
+  {
+    const MmxMetroidDrop *d = MmxMetroidDropAt(mt_find_drop("AIRPORT TERMINAL", "SHALLOWS"));
+    const MmxMetroidClimb *c = MmxMetroidClimbAt(mt_find_climb("SHALLOWS", "AIRPORT TERMINAL"));
+    check(mt_arrive_at(c->stage, c->cp, c->x, c->floor, c->facing), "X arrives in the Airport Terminal beside its west pit");
+    for (int t = 0; t < 400 && mt_state().pending == MMX_METROID_IDLE; ++t)
+      mt_frame_safe(mv_word(0xbad) < (d->x0 + d->x1) / 2u ? SNES_PAD_RIGHT : 0);
+    bool down = mt_await_load();
+    for (int t = 0; t < 300 && g_ram[0xbaa]; ++t) frame(0); /* sinking through the water */
+    mv_status("shallows");
+    check(down && g_ram[0x1f7a] == d->stage && MmxMetroidRoomIndex(d->stage, mv_word(0xbad), mv_word(0xbb0)) == d->to &&
+              !g_ram[0xbaa] && mt_on_screen(),
+          "falling into the Airport Terminal's west pit lands X in the Shallows, on screen");
+    mv_bmp("mt-pit-shallows.bmp");
+    for (int t = 0; t < 1500 && mt_state().pending == MMX_METROID_IDLE; ++t)
+      mt_frame_safe((uint16_t)(SNES_PAD_LEFT | (t % 17 < 14 ? SNES_PAD_B : 0)));
+    bool up = mt_await_load();
+    mv_status("terminal");
+    check(up && g_ram[0x1f7a] == c->stage && MmxMetroidRoomIndex(c->stage, mv_word(0xbad), mv_word(0xbb0)) == c->to &&
+              mt_near(0xbad, c->x, 2),
+          "kicking up the Shallows' hanging pillar climbs back into the Airport Terminal");
+    g_ram[0xbd8] &= (uint8_t)~0x80;
+  }
+
+  /* The towers' enemies: Ladder Yadders on ladders and Jammingers, each in a
+   * tower, none on a waypoint's screen. Arriving beside a Jamminger spawns it,
+   * flagged so it doesn't spawn twice. */
+  {
+    unsigned n = MmxMetroidTowerEnemyCount(), yadders = 0, jammers = 0, misplaced = 0, jammer = MMX_METROID_NONE;
+    for (unsigned i = 0; i < n; ++i) {
+      const MmxMetroidTowerEnemy *e = MmxMetroidTowerEnemyAt(i);
+      unsigned room = MmxMetroidRoomIndex(7, e->x, e->y);
+      bool tower = room != MMX_METROID_NONE && MmxMetroidRoomAt(room)->kind == MMX_METROID_ROOM_SHAFT;
+      for (unsigned w = 0; w < MmxMetroidWaypointCount(); ++w) {
+        const MmxMetroidWaypoint *p = MmxMetroidWaypointAt(w);
+        if (p->stage == 7 && p->x >> 8 == e->x >> 8 && p->floor >> 8 == e->y >> 8) tower = false;
+      }
+      misplaced += !tower;
+      yadders += e->id == 0x3b; jammers += e->id == 0x36;
+      if (e->id == 0x36 && e->x >> 8 == 4528 >> 8 && e->y >> 8 == 5448 >> 8) jammer = i;
+    }
+    printf("  the towers hold %u Ladder Yadders and %u Jammingers%c", yadders, jammers, 10);
+    check(yadders >= 20 && jammers >= 10 && yadders + jammers == n && !misplaced,
+          "every tower has enemies, each inside a tower and off the waypoints' screens");
+    check(jammer != MMX_METROID_NONE && mt_arrive_at(7, 1, 4408, 5488, 1), "X arrives on the West Spire's lowest girder");
+    unsigned flag = jammer != MMX_METROID_NONE ? MmxMetroidTowerEnemyFlag(jammer) : 0, found = 0, most = 0;
+    bool flagged = flag && g_ram[flag] == 1;
+    for (int t = 0; t < 60; ++t) {
+      unsigned k = 0;
+      for (unsigned e = 0xe68; e < 0xe68 + 15 * 0x40; e += 0x40)
+        if ((g_ram[e] || g_ram[e + 1]) && g_ram[e + 10] == 0x36 && mv_word(e + 12) == flag) ++k;
+      if (!t) found = k;
+      if (k > most) most = k;
+      mt_frame_safe(0);
+    }
+    check(found == 1 && most == 1 && flagged, "the girder's Jamminger spawns once, flagged");
+    g_ram[0xbd8] &= (uint8_t)~0x80;
     mt_teleport(MT_HOME_SEAM * 2);
   }
 
@@ -1138,24 +1317,44 @@ static void metroid_runtime_checks(void) {
   check(n != 0, "Metroidvania snapshot saves");
   MmxMetroidState saved = mt_state(), changed = saved;
   changed.unlocked = 0; changed.station_x = 99; changed.visited[7][0] ^= 1; changed.waypoints = 1; changed.upgrades = 0;
+  changed.drops_used = changed.climbs_used = 0;
   MmxMetroidSetState(&changed);
   check(RtlLoadSnapshotFromMemory(snapshot, n), "Metroidvania snapshot restores");
   check(mt_state().unlocked == saved.unlocked && mt_state().station_x == saved.station_x &&
       !memcmp(mt_state().visited, saved.visited, sizeof(saved.visited)) && mt_state().waypoints == saved.waypoints &&
-      mt_state().upgrades == saved.upgrades && saved.upgrades == 3,
-      "snapshots carry broken barriers, the station, the explored map, the waypoints found and both radars");
+      mt_state().upgrades == saved.upgrades && saved.upgrades == 3 && mt_state().drops_used == saved.drops_used &&
+      mt_state().climbs_used == saved.climbs_used && saved.drops_used && saved.climbs_used,
+      "snapshots carry broken barriers, the station, the explored map, the waypoints found, both radars and the drops and climbs used");
+  {
+    /* A snapshot from before the drops and climbs used: game chunk version
+     * 28, ending in a version 3 state that lacks them. */
+    static uint8_t legacy[sizeof(snapshot)];
+    size_t chunk = 0, length = n - (sizeof(MmxMetroidState) - offsetof(MmxMetroidState, drops_used));
+    for (size_t i = n - 8; i > 8 && !chunk; --i) { uint32_t magic; memcpy(&magic, snapshot + i, 4); if (magic == 0x4d4d5854u) chunk = i; }
+    memcpy(legacy, snapshot, length);
+    uint32_t version = 28; memcpy(legacy + chunk + 4, &version, 4);
+    legacy[n - sizeof(MmxMetroidState)] = 3; /* the state's version byte */
+    MmxMetroidSetState(&changed);
+    check(chunk && RtlLoadSnapshotFromMemory(legacy, length) && mt_state().unlocked == saved.unlocked &&
+              mt_state().station_x == saved.station_x && mt_state().upgrades == 3 && !mt_state().drops_used && !mt_state().climbs_used,
+          "an older snapshot, from before the drops and climbs used, restores with none used");
+    check(RtlLoadSnapshotFromMemory(snapshot, n) && mt_state().drops_used == saved.drops_used, "and the current snapshot restores again");
+  }
   mt_idle(4);
   {
     FILE *f = fopen(path, "rb"); uint8_t image[4096] = {0};
     size_t got = f ? fread(image, 1, sizeof(image), f) : 0; if (f) fclose(f);
     uint64_t unlocked = 0;
     memcpy(&unlocked, image + 16, 8);
-    /* Version 4: the waypoints follow the explored map (56 + 13 * 128), then
-     * the upgrades. */
+    /* Version 5: the waypoints follow the explored map (56 + 13 * 128), then
+     * the upgrades, the drops used and the climbs used. */
     unsigned found = image[1720] | image[1721] << 8, owned = image[1722] | image[1723] << 8;
-    check(got == 1728 && !memcmp(image, "MMXMVSAV", 8) && image[8] == 4 && (unlocked >> MT_BOULDER_SEAM & 1) &&
-        image[28] == 7 && image[30] == MT_HOME_SEAM * 2 && found == 3 && owned == 3,
-        "the save file records broken barriers, the station, the waypoints found and both radars");
+    uint32_t drops_used, climbs_used;
+    memcpy(&drops_used, image + 1724, 4); memcpy(&climbs_used, image + 1728, 4);
+    check(got == 1736 && !memcmp(image, "MMXMVSAV", 8) && image[8] == 5 && (unlocked >> MT_BOULDER_SEAM & 1) &&
+        image[28] == 7 && image[30] == MT_HOME_SEAM * 2 && found == 3 && owned == 3 &&
+        drops_used == mt_state().drops_used && climbs_used == mt_state().climbs_used && drops_used && climbs_used,
+        "the save file records broken barriers, the station, the waypoints found, both radars and the drops and climbs used");
   }
 
   /* A death in a tower respawns at the tower station. */

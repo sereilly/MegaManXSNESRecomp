@@ -18,7 +18,7 @@
 
 enum {
   MMX_METROID_STAGES = 13,
-  MMX_METROID_STATE_VERSION = 3,
+  MMX_METROID_STATE_VERSION = 4,
   MMX_METROID_NONE = 0xff,
 };
 
@@ -59,9 +59,14 @@ typedef struct MmxMetroidState {
   uint32_t frames;
   uint8_t visited[MMX_METROID_STAGES][128];          /* 32x32 screens per stage */
   uint8_t warp_to, warp_flash, upgrades, upgrade_flash; /* warp_to: 1 + the waypoint a requested warp goes
-                                                     to, 0 none; warp_flash: frames of the "found" notice;
+                                                     to, 0 none, or $40 + a drop, $80 + a climb (a drop's
+                                                     stays set while it loads); warp_flash: frames of the
+                                                     "found" notice;
                                                      upgrades: the mod's own pickups owned, one bit each;
                                                      upgrade_flash: frames of a pickup's notice */
+  uint32_t drops_used, climbs_used;                  /* the drops and climbs X has been through, one bit each;
+                                                     the map draws only these. Version 4 added them: a
+                                                     version 3 state is the same layout without them. */
 } MmxMetroidState;
 
 /* Session configuration (manifest options); not part of the snapshot. */
@@ -126,6 +131,34 @@ typedef struct MmxMetroidWaypoint {
   uint16_t x, floor;
   uint16_t cam[4]; /* arrival camera borders, as a seam side's; all 0: the checkpoint's */
 } MmxMetroidWaypoint;
+/* A pit that leads down into a room beneath it on the map. When X falls out of
+ * the view's bottom over the pit, he drops into that room instead of dying,
+ * landing straight below where he fell, kept to the landing strip. */
+typedef struct MmxMetroidDrop {
+  uint8_t room;             /* the room the pit is in */
+  uint16_t x0, x1;          /* the pit's span in stage pixels */
+  uint8_t stage, cp, to;    /* where X lands: stage, the checkpoint whose graphics suit, room */
+  uint16_t lx0, lx1, floor; /* the landing strip: floor at `floor` from lx0 to lx1 */
+  uint16_t cam[4];          /* arrival camera borders, as a seam side's; all 0: the checkpoint's */
+} MmxMetroidDrop;
+/* A way back up out of the top of a room that a pit drops into: a ladder or a
+ * wall to kick up. When X's feet climb to `top` within x0..x1 he arrives in the
+ * room above, beside its pit. */
+typedef struct MmxMetroidClimb {
+  uint8_t room;             /* the room climbed out of */
+  uint16_t x0, x1, top;     /* the climb's columns, and the height X's feet reach to leave */
+  uint8_t stage, cp, to;    /* the room above */
+  uint8_t facing;           /* 1 right, 2 left */
+  uint16_t x, floor;        /* where X arrives there */
+  uint16_t cam[4];          /* arrival camera borders; all 0: the checkpoint's */
+  uint8_t ladder;           /* 1 a ladder, 0 a wall to kick up */
+} MmxMetroidClimb;
+unsigned MmxMetroidDropCount(void);
+const MmxMetroidDrop *MmxMetroidDropAt(unsigned index);
+unsigned MmxMetroidClimbCount(void);
+const MmxMetroidClimb *MmxMetroidClimbAt(unsigned index);
+/* Whether X has stood on any screen of a room. */
+bool MmxMetroidRoomVisited(const MmxMetroidState *s, unsigned room);
 typedef struct MmxMetroidItem {
   uint8_t stage, kind, mask; /* kind: 1 heart, 2 sub tank, 3 armor, 4 secret */
   uint16_t x, y;
@@ -188,6 +221,10 @@ bool MmxMetroidUpgradeOwned(const MmxMetroidState *s, unsigned index);
  * the mod's own): with the Reveal option or the Item Radar always, otherwise
  * once X has seen its screen. */
 bool MmxMetroidMapShowsPickup(const MmxMetroidState *s, unsigned stage, unsigned x, unsigned y);
+/* Whether the map draws a drop's or a climb's dashed line: with the Reveal
+ * option always, otherwise once X has been through it. */
+bool MmxMetroidMapShowsDrop(const MmxMetroidState *s, unsigned index);
+bool MmxMetroidMapShowsClimb(const MmxMetroidState *s, unsigned index);
 unsigned MmxMetroidBossCount(void);
 const MmxMetroidBoss *MmxMetroidBossAt(unsigned index);
 /* Whether the radar marks the boss now: a Maverick not yet defeated, or
@@ -208,3 +245,10 @@ bool MmxMetroidScreenExists(unsigned stage, unsigned x, unsigned y);
 void MmxMetroidStartPoint(unsigned *stage, unsigned *x, unsigned *y);
 /* Tests: the screen slots the towers took at the last build of stage 7. */
 unsigned MmxMetroidTowerSlots(void);
+/* The enemies the mod places in the towers (Ladder Yadders on their ladders,
+ * Jammingers in the open), from the last build of stage 7. */
+typedef struct MmxMetroidTowerEnemy { uint16_t x, y; uint8_t id, tower; } MmxMetroidTowerEnemy;
+unsigned MmxMetroidTowerEnemyCount(void);
+const MmxMetroidTowerEnemy *MmxMetroidTowerEnemyAt(unsigned index);
+/* The RAM byte ($7E bank) that is set while a tower enemy is in play. */
+unsigned MmxMetroidTowerEnemyFlag(unsigned index);

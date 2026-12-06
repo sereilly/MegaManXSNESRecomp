@@ -8,7 +8,8 @@ Every stage is cut into rooms of a few screens each, and the rooms of all the
 stages are rearranged on one map. Walk off the edge of a room and you are in
 the room beside it, still walking, even when that room comes from another
 stage. Seven towers built from Boomer Kuwanger's tower join the rooms
-vertically. A new game begins in the **Central Tower**. Sixteen waypoints,
+vertically, and some pits drop X into the room beneath them, which has a
+ladder or a wall to climb back up. A new game begins in the **Central Tower**. Sixteen waypoints,
 one in each tower, one in the Sky Tower and one in each of eight regions, let
 X warp between those he has found. Barriers that only one Maverick's weapon can break seal parts of
 the labyrinth, so each boss you defeat opens more of it. The eight heart tanks,
@@ -33,8 +34,18 @@ The mod is single-player. Boss Rush takes precedence when both are enabled.
   if you haven't been there yet. Entering a room shows its name at the top of
   the screen.
 - **Towers.** The Central Tower, five spires and the Far West Tower are tall
-  shafts with a girder at every door and ladders between them. Inside a tower
-  the camera follows its column from top to bottom.
+  shafts with a girder at every door and ladders between them. Each tower
+  ends just above its highest door and just below its lowest, so no ladder
+  leads nowhere. Ladder Yadders ride the ladders and Jammingers fly at X.
+  The walls behind differ from tower to tower: open sky, green pipework, teal
+  machinery, or bands of them. Inside a tower the camera follows its column
+  from top to bottom.
+- **Pits.** Some pits lead down into the room beneath them on the map
+  instead of killing X. He falls in from the top of the screen and lands on
+  that room's floor. Every room a pit leads into has a way back up, a ladder
+  or a wall to kick up. Once you have fallen down a pit or climbed a way up,
+  the map draws that path as a dashed line.
+  Other pits are deadly as before (see [Pits and climbs](#pits-and-climbs)).
 - **Waypoints.** Walk onto a waypoint's pad to find it. Press **Up** on a pad
   to warp to another waypoint you have found (see [Waypoints](#waypoints)).
 - **Maverick Radar.** A scope on a plinth at the foot of the Far West Tower.
@@ -145,7 +156,10 @@ the Sky Tower's face (see Limitations). A room's outline appears once you
 enter it. Explored screens light up,
 and X's current screen blinks. Doors are bars on the line where two rooms meet,
 standing on the floor and as tall as the doorway. They are white when open and
-in their barrier's color while sealed. Uncollected items blink
+in their barrier's color while sealed. A pit that leads down, or a way back
+up, is a vertical dashed line at the spot where X takes it, running to the
+height of the floor he lands on in the other room, with a head at that end in
+the zoomed view. It shows once you have been that way. Uncollected items blink
 once you have seen their screen, or everywhere once you have the Item Radar. Waypoints are diamonds: bright once found,
 dim when their screen has been seen but the pad has not. With the Maverick
 Radar, a ringed red mark shows each Maverick still to beat, and the world view
@@ -288,11 +302,52 @@ the only way in is the original stage's. At the east end of the Sunken Wreck,
 shoot down the Cruiziler, the giant whale mechaniloid, and it sinks through the
 seabed and leaves a shaft. Drop down the shaft and walk east into the den. The
 camera follows you out of the Sunken Wreck. Utuboros guards the den, and spike
-pits break up its floor. To leave, wall-kick up the shaft's east wall. Its top
-is the ledge in front of the Sunken Wreck's east door. If that door is still
-sealed, its debris barrier keeps X off the ledge: shoot the barrier with Storm
-Tornado during a kick near the top. The seabed is whole again whenever the
-stage reloads, so the Cruiziler has to be shot down on every visit.
+pits break up its floor. To leave, wall-kick up either wall of the shaft. The
+west wall's top is the seabed west of the hole. The east wall's top is the
+ledge in front of the Sunken Wreck's east door. If that door is still sealed,
+its debris barrier keeps X off the ledge: shoot the barrier with Storm Tornado
+during a kick near the top. The seabed is whole again whenever the stage
+reloads, so the Cruiziler has to be shot down on every visit.
+
+### Pits and climbs
+
+These pits lead down instead of killing X:
+
+| Pit | Falls into |
+| --- | --- |
+| Airport Terminal: the wide pit at its west end, and the narrow one further east | Shallows |
+| Runway: the first of its two pits | Shallows |
+| Runway: the second, longer pit | Sunken Wreck |
+| Highway Ramp: the two cracks in the road | Scrap Yard |
+| Broken Overpass: its first gap | Scrap Yard |
+| Broken Overpass: the three gaps at its east end | Furnace Line |
+| Ice Cavern: its two pits | Conduit Works |
+| Mandrill Core: the long pit at its east end | Quarry Rim |
+| Jungle Edge: the crack in its floor | Snowfield Gate |
+
+And these are the ways back up:
+
+| From | Way up | Leads to |
+| --- | --- | --- |
+| Shallows | wall-kick up the pillar that hangs from the surface, west of where the pits land | Airport Terminal, beside its west pit |
+| Sunken Wreck | wall-kick up the wreck's mast | Runway |
+| Scrap Yard | the ladder at the east end of the first conveyor | Highway Ramp |
+| Furnace Line | the ladder where the pits land | Broken Overpass |
+| Conduit Works | the ladder where the pits land | Ice Cavern |
+| Quarry Rim | wall-kick up the wall that hangs under a gap in the ceiling, above where the pit lands | Mandrill Core |
+
+The Snowfield Gate needs no way up of its own: its doors lead back to the
+Central Tower and on to the Ice Cavern. The ladders, the Shallows' pillar and
+the Quarry Rim's wall are new, and they are always there, so a way up can lead
+into a room X has not explored yet.
+
+Pits can lead past barriers. The Central Highway's pits reach the Factory's
+west wing without the boulder or the laser grid, the Ice Cavern's reach the
+Conduit Works and the South Spire without Shotgun Ice, the Airport's and
+Runway's reach the Shallows and the Sunken Wreck without Storm Tornado, and
+the Mandrill Core's reaches the Quarry Rim and the Ore Chute without Electric
+Spark. The doors beyond stay sealed, and every one of those rooms has its way
+back up, so X can't be stranded there.
 
 ![A sealed fire barrier](screenshots/metroidvania-sealed.png)
 
@@ -304,13 +359,14 @@ stage reloads, so the Cruiziler has to be shot down on every visit.
 
 Progress saves automatically to `mmx-metroidvania.sav` beside the executable
 whenever it changes: weapons, items, broken barriers, waypoints found, the
-two radars, the last door X came in by and explored screens. With a save present, **GAME START** offers
+two radars, the pits and climbs used, the last door X came in by and explored screens. With a save present, **GAME START** offers
 **CONTINUE**, which shows bosses, items and play time, or **NEW GAME**.
 Starting a new game keeps the previous file as `mmx-metroidvania.sav.bak`.
 CONTINUE returns to the last door X came in by (or waypoint he warped to).
 Inside the fortress, that is its entrance, so the fortress starts over. A save
 from before waypoints still continues, with only the Central Tower's waypoint
-found. Saves from before the Far West Tower continue as they were: its
+found. Saves from before the map drew the pits and climbs continue with none
+drawn until X goes that way again. Saves from before the Far West Tower continue as they were: its
 waypoint and the radar are still to find. Saves from the mod's first versions (doors that teleported between
 stages, and the single hub) are not used; the game starts new and says so on
 the console.
@@ -329,7 +385,8 @@ nor written, and every session starts a new game.
   while that happens. X arrives already standing a step inside the door and
   facing the way he walked. An enemy standing on that spot is removed (it
   comes back when the camera next scrolls over its place), and X can't be hurt
-  for the first 40 frames.
+  for the first 40 frames. A pit's drop and a climb out of a room below reload
+  the stage the same way; after a drop, X falls in from the top of the view.
 - The rooms are the original stages' own level, cut at screen boundaries where
   the floor is flat. Inside a room the camera stays within its rectangle; the
   Sky Tower and the fortress keep their original cameras throughout. The
@@ -337,7 +394,10 @@ nor written, and every session starts a new game.
   never reaches a door.
 - The towers are new: Kuwanger's outer-face screens, continued up and down,
   with girders running to the edge at each door, ladders between the girders,
-  a ladder up through the face floor and a base at the bottom. Storm Eagle's
+  a ladder up through the face floor, a roof above the highest door and a
+  deck across the shaft at the lowest. Their enemies are the face's own kinds, placed by
+  rule rather than by hand. Where two of a tower's background bands meet,
+  the edge between them is straight. Storm Eagle's
   stage also has a new opening in the pillar at its west edge, so the Airport
   Terminal can be entered from the North Spire.
 - The Highway Ramp's door to the Far West Tower is at the intro highway's
@@ -367,8 +427,9 @@ The mode lives in these files:
 - `src/mmx_metroid.c`: tower construction, doors, waypoints and the warp
   menu, the radar pickups, arrivals, game-flow hooks and the save file.
 - `src/mmx_metroid_world.inc`: the world as data: rooms, the seams that join
-  them, the towers, the waypoints, the two radars and where the Maverick
-  Radar marks each boss,
+  them, the towers and their looks, the waypoints, the pits that drop into
+  other rooms and the ways back up with the stage edits that build them, the
+  two radars and where the Maverick Radar marks each boss,
   where each boss returns X, which room each checkpoint lies in and the
   screens the map leaves out. It was
   produced by a layout script during development. The script is not in the
@@ -377,7 +438,8 @@ The mode lives in these files:
   tables, after the fortress's, because saves and snapshots record their
   numbers.
 - `src/mmx_metroid_draw.c`: barriers, waypoint pads, the radars and their
-  notices, hints, room titles, the map with the radars' marks, the warp menu
+  notices, hints, room titles, the map with the radars' marks and the pits'
+  and climbs' dashed lines, the warp menu
   and the prompt, drawn as a renderer overlay.
 - `src/mods/mmx_metroid_plugin.c`.
 
@@ -399,6 +461,27 @@ seam side. Like a seam side, a waypoint can also record the camera borders to
 arrive with, for a pad its checkpoint's camera would not show: the Sky Tower's
 does, since Kuwanger's face checkpoint holds the camera to the face floor. A
 death or CONTINUE on that pad brings the same borders.
+
+A drop (`drops` in `mmx_metroid_world.inc`) is a stretch of a room's pit
+with the room beneath it, the strip of that room's floor to land on and the
+camera borders to arrive with. The game kills X once his middle is 256 px
+below the view's top; at 236 px over a drop, the mod starts a load instead,
+as a warp does. X keeps his world x, clamped to the strip, and facing. After
+the beam-in he is lifted to near the view's top, though never into a ceiling,
+and falls onto the floor. A climb (`climbs`) is a span of the lower room's
+x with a height: when X's feet are at or above it there, the room above loads,
+with X standing at a set spot beside the pit. Drops and climbs use the warp's load;
+`warp_to` in `MmxMetroidState` tells them apart (1 to 16 a waypoint, `$40`
+plus its number a drop, `$80` plus its number a climb). When a drop's or a
+climb's load starts, its bit is set in `drops_used` or `climbs_used`, and the
+map draws only those. Each bit is the entry's place in its table, so new drops
+and climbs go at the end.
+
+Stage edits (`level_edits`) build the ways up the stages lack: the ladders in
+the Scrap Yard, Furnace Line and Conduit Works, the pillar hanging from the
+Shallows' surface, and the Quarry Rim's wall and the gap in the ceiling above it. The edits
+are made on every load of their stage. Every layout cell an edit touches is first copied into a free screen
+slot of that stage, so other places that use the same screen stay as they were.
 
 An arrival also chooses the stage's sprite, background tile and palette sets
 (`$1F08`..`$1F0A`) for the spot X arrives at. In the original game a
@@ -439,11 +522,34 @@ platform for good. X is invulnerable during the beam-in anyway.
 
 The towers are written into stage 7's level RAM on every load. Their screens
 are copies of the face's screens in the stage's unused screen slots
-(`$7E:7400` up), 30 of the 41 free slots, so Kuwanger's own face is left as it
+(`$7E:7400` up), 31 of the 41 free slots, so Kuwanger's own face is left as it
 was, apart from the ladder through its floor. Identical screens share a slot.
-The Far West Tower takes no slot of its own: its rows keep the face's phases
-as the West Spire's do, one row lower, and its two exits and its base match
-screens of other towers.
+The Far West Tower's rows keep the face's phases as the West Spire's do, one
+row lower. Each tower spans only the screens from its highest door to its
+lowest: above the highest, the face's frame continues as a roof that leaves
+128 px clear over the girder (the doorway the map draws). At the lowest, the
+door's girder runs across the shaft as a deck with solid frame beneath it,
+and the ladders that come down to it end on it.
+
+`tower_looks` gives each tower its background: bands of the face's sky (BG
+screens `$09`, `$0A` in turn) and of the Sky Tower's two inner walls, green
+pipework (`$0E`) and teal machinery (`$0F`), each so many screens tall. All
+three repeat seamlessly down a column. The background scrolls at its own
+rate, so a band's edge in the view is not at a screen boundary of the level.
+
+The towers' screens have no object list, so the mod places and spawns their
+enemies itself. A Ladder Yadder (`$3B`) rides the longest ladder of every
+other screen, and a Jamminger (`$36`) starts in the open east half of every
+fourth, none on a waypoint's screen or the Central Tower's start. Both are in
+the sprite set the towers load. During play, an enemy spawns when its place
+is 8 to 40 px above or below the view, so it scrolls in; on a load, every
+one in view spawns, except within 64 px across and 80 px up or down of the
+arrival point. The slot is filled as the native spawner (`$80:DD5D`) fills it,
+with the enemy's flag at `$7E:FD80` plus its number, in the part of the spawn
+table the stage leaves unused. The game clears that flag when the enemy leaves
+the screen, as it does for the stage's own enemies, so it spawns again when
+the camera next brings its place into view. The flags are cleared on every
+load of stage 7.
 
 The face's girders repeat every six screens, so a tower door can only sit on
 a girder the face already has at that phase. The Far West Tower's two doors
@@ -455,17 +561,18 @@ Native pre-opcode hooks:
 | Address | Purpose |
 | --- | --- |
 | `$80:9562` | Every route to the stage select: picks the destination instead (new game, continue, outside a cleared boss room, next fortress stage) |
-| `$80:9A6A` | In-level play: leaves through the native exit when a seam is crossed |
+| `$80:9A6A` | In-level play: leaves through the native exit when a seam is crossed, X falls into a drop or reaches a climb's top |
 | `$80:E68E` | Checkpoint read: forces the arrival checkpoint |
 | `$80:9BE9` | After a stage is left: skips the password screen |
-| `$80:9DF8` | Every load and respawn: builds the towers, applies stage edits, sets the arrival camera, turns a death respawn into an arrival at the last door |
+| `$80:9DF8` | Every load and respawn: builds the towers and clears their enemies' flags, applies stage edits, sets the arrival camera (a seam side's, a pad's, a drop's or a climb's), turns a death respawn into an arrival at the last door |
 | `$80:9E20` | Every load and respawn, before the stage's graphics load: an arrival's sprite, tile and palette sets for where X arrives |
 | `$80:899B`, `$80:8979` | Fade out quickly at a seam; hold the fade-in until X stands at the arrival point |
 | `$80:9A4E` | Skips READY on an arrival |
-| `$80:99ED` | End of a load's scroll-in, after the enemies in view have spawned: removes those on the arrival point and gives an arrival inside a zone line's stretch its objects or screen effect |
+| `$80:99ED` | End of a load's scroll-in, after the enemies in view have spawned: removes those on the arrival point, gives an arrival inside a zone line's stretch its objects or screen effect, and spawns the towers' enemies in view |
 
-After each frame the mod lands X's beam on the arrival point, clamps the
-camera to the current room (or to a tower's column), watches for seams, and,
+After each frame the mod lands X's beam on the arrival point (lifting him for
+a drop), clamps the camera to the current room (or to a tower's column),
+watches for seams, drops and climbs, spawns tower enemies at the view's edges, and,
 on the frame X dies, picks the door or checkpoint he will restart at. The
 room clamp always works from the stage's own borders, not from its last
 clamped values, so camera ranges the game sets for a warp, such as the
@@ -487,11 +594,15 @@ borders to load with instead, on every load and respawn that uses it; the
 room clamp then cuts them to the room. Boss-door checkpoints keep their own:
 they hold X in front of the boss door, as in the original game.
 
-Snapshots carry `MmxMetroidState` in the MMX chunk (version 28). The radars
+Snapshots carry `MmxMetroidState` in the MMX chunk (version 29). The radars
 live in two bytes that were spare at its end, one bit each in its `upgrades`
-byte, so its size and the chunk version are unchanged; the save file keeps
-them in a word that was reserved. New pickups go at the end of `upgrades` in
-`mmx_metroid_world.inc`, so saved bits keep their meaning.
+byte; the save file keeps them in a word that was reserved. New pickups go at
+the end of `upgrades` in `mmx_metroid_world.inc`, so saved bits keep their
+meaning. `drops_used` and `climbs_used` came later and needed room: they made
+the state version 4 and the chunk version 29, and the save file version 5.
+A chunk version 28 snapshot holds the version 3 state, the same layout without
+them, and a version 4 save is the version 5 image without them, its checksum
+where they begin; both still load, with no drop or climb used.
 
 ROM-backed checks: build `mmx_state_tests` and run it from an empty directory
 with `SNESRECOMP_APU_MASTER_CLOCK=1 MMX_METROIDVANIA_SAVE_DIR=.` and
@@ -510,6 +621,16 @@ with `SNESRECOMP_APU_MASTER_CLOCK=1 MMX_METROIDVANIA_SAVE_DIR=.` and
   forest's blend at the Chameleon Grove's west door
 - the East Tower's ladders from its lowest door to its highest
 - the Mine's drop from the Minecart Run into the Armadillo Depths
+- a pit and a ladder: with nothing explored, the Scrap Yard's ladder standing
+  and climbing from the conveyor's end up to the Highway Ramp, then the fall
+  through the ramp's crack back onto the conveyor, and the map's dashed line
+  for each showing only once X has been that way, not merely once both its
+  ends have been explored
+- a pit and a wall: the fall into the Airport Terminal's west pit, landing
+  in the Shallows, and the kicks up the hanging pillar back into the terminal
+- the towers' enemies: how many of each, all inside towers and off the
+  waypoints' screens, and a Jamminger spawning once, flagged, on an arrival
+  beside it
 - the Octopus Deep's heart tank: the Cruiziler shot down and sinking through
   the seabed, the drop down its shaft, the walk east into the Utuboros den
   with the camera following, the heart taken, and the climb back out with a
@@ -530,13 +651,15 @@ with `SNESRECOMP_APU_MASTER_CLOCK=1 MMX_METROIDVANIA_SAVE_DIR=.` and
   face's Jungle door through the doorway to that pad
 - the map from play and from the pause menu, and that X never stood on a
   screen the map leaves out
-- snapshots and the save file
+- snapshots and the save file, and an older snapshot from before the drops and
+  climbs used
 - a boss return with the fortress reveal
 
 A second run with `MMX_METROID_TEST=continue` in the same directory checks the
-continue prompt, the waypoints and both radars restored and the fortress seam in both
+continue prompt, the waypoints, both radars and the drops and climbs used restored and the fortress seam in both
 directions. Add `MT_SAVE_V3=1` to it to first rewrite the save in the format
-from before waypoints and check that it still continues. Add `MT_MAP_DEMO=1`
+from before waypoints, or `MT_SAVE_V4=1` for the one from before the drops and
+climbs used, and check that it still continues. Add `MT_MAP_DEMO=1`
 to the first run for map and warp menu screenshots with most of the labyrinth
 explored, or
 `MT_REVEAL=1` to run with the Reveal the whole map option on. Add

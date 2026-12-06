@@ -37,10 +37,23 @@ typedef struct Tower { uint8_t room, col, top, bottom, phase, cap; } Tower;
 typedef struct TowerExit { uint8_t tower, row, mrow, west; } TowerExit; /* mrow: the girder's metatile row */
 typedef struct FaceExit { uint8_t row, mrow, ladder; } FaceExit; /* ladder: its metatile column, 0 for none */
 typedef struct Passage { uint8_t stage; uint16_t x0, y0, x1, y1; } Passage;
+/* A tower's backgrounds: bands of `rows` screens from its top, each a letter:
+ * S the sky, E the green pipework, F the teal machinery; the last band runs on. */
+typedef struct TowerLook { uint8_t rows; char bands[8]; } TowerLook;
+/* A rectangle of metatiles written into a stage's level on every load
+ * (stage pixels, metatile aligned; w and h in metatiles): `mt`
+ * on even metatile rows, `alt` on odd ones (0: `mt`), and `top`, when not 0,
+ * on the first row: a ladder's top. */
+typedef struct LevelEdit { uint8_t stage; uint16_t x, y; uint8_t w, h; uint16_t mt, alt, top; } LevelEdit;
 #include "mmx_metroid_world.inc"
 _Static_assert(SEAM_COUNT <= 64, "unlocked is a 64-bit mask");
+enum { WARP_DROP = 0x40, WARP_CLIMB = 0x80 };
+_Static_assert(WAYPOINT_COUNT < WARP_DROP && DROP_COUNT <= 0x40 && CLIMB_COUNT <= 0x40,
+               "warp_to holds 1 + a waypoint, $40 + a drop or $80 + a climb");
 _Static_assert(WAYPOINT_COUNT <= 16, "waypoints is a 16-bit mask");
 _Static_assert(UPGRADE_COUNT <= 8, "upgrades is an 8-bit mask");
+_Static_assert(DROP_COUNT <= 32 && CLIMB_COUNT <= 32, "drops_used and climbs_used are 32-bit masks");
+_Static_assert(offsetof(MmxMetroidState, drops_used) == 1752, "a version 3 state is the layout before drops_used");
 _Static_assert(ROOM_COUNT < MMX_METROID_NONE && SIDE_COUNT < MMX_METROID_NONE, "room and side indices are bytes");
 
 /* Native collectibles ($85:82C2 objects, $86:D33E capsules). */
@@ -252,23 +265,46 @@ static void extend_ladders(const Tower *t) {
       }
     }
 }
-/* The base: the face floor's railing, deck and frame across the bottom,
- * leaving the ladders that come down to it. */
-static void base(uint16_t *s) {
-  for (unsigned c = 0; c < 16; ++c) {
-    unsigned at = get(s, 11, c);
-    if (c >= 2 && at != MT_LADDER && at != MT_LADDER_L && at != MT_LADDER_R) set(s, 11, c, MT_RAIL);
-    set(s, 12, c, c == 0 ? 0x0d2 : c == 1 ? 0x0dd : MT_GIRDER_ODD);
-    for (unsigned m = 13; m < 16; ++m) set(s, m, c, c == 0 ? 0x08a : c == 1 ? 0x08b : m == 13 ? 0x0e2 : 0x0e3);
-  }
+/* The base: the face floor's railing, deck and frame across the bottom, the
+ * deck on metatile row `deck` (the lowest door's girder), leaving the ladders
+ * that come down to it. */
+static void frame_row(uint16_t *s, unsigned m, bool first) {
+  for (unsigned c = 0; c < 16; ++c) set(s, m, c, c == 0 ? 0x08a : c == 1 ? 0x08b : first ? 0x0e2 : 0x0e3);
 }
-static void base_ladders(uint16_t *s) {
-  for (unsigned c = 2; c < 15; ++c) if (get(s, 11, c) == MT_LADDER) set(s, 12, c, MT_LADDER_TOP);
+static void base(uint16_t *s, unsigned deck) {
+  for (unsigned c = 0; c < 16; ++c) {
+    unsigned at = get(s, deck - 1, c);
+    if (c >= 2 && at != MT_LADDER && at != MT_LADDER_L && at != MT_LADDER_R) set(s, deck - 1, c, MT_RAIL);
+    set(s, deck, c, c == 0 ? 0x0d2 : c == 1 ? 0x0dd : MT_GIRDER_ODD);
+  }
+  for (unsigned m = deck + 1; m < 16; ++m) frame_row(s, m, m == deck + 1);
+}
+static void base_ladders(uint16_t *s, unsigned deck) {
+  for (unsigned c = 2; c < 15; ++c) if (get(s, deck - 1, c) == MT_LADDER) set(s, deck, c, MT_LADDER_TOP);
 }
 /* A cap: solid frame above a tower's top row. */
 static void cap(uint16_t *s) {
-  for (unsigned m = 12; m < 16; ++m)
-    for (unsigned c = 0; c < 16; ++c) set(s, m, c, c == 0 ? 0x08a : c == 1 ? 0x08b : m == 12 ? 0x0e2 : 0x0e3);
+  for (unsigned m = 12; m < 16; ++m) frame_row(s, m, m == 12);
+}
+/* A roof over the top door, its girder on metatile row `m`: the cap's frame
+ * carried down to 128 px over the girder (the doorway's full height), and
+ * nothing between, so no ladder or girder above the door leads on to
+ * nothing. */
+static void roof(uint16_t *s, unsigned m) {
+  for (unsigned r = 0; r + 1 < m; ++r)
+    for (unsigned c = 2; c < 16; ++c) set(s, r, c, 0);
+  for (unsigned r = 0; r + 8 < m; ++r) frame_row(s, r, false);
+}
+/* The girder row of a tower's door on screen row `row`: the lowest on that
+ * row, or the highest; `none` without one. */
+static unsigned door_mrow(unsigned tower, unsigned row, bool lowest, unsigned none) {
+  unsigned best = none;
+  for (unsigned i = 0; i < TOWER_EXITS; ++i) {
+    const TowerExit *e = &tower_exits[i];
+    if (e->tower != tower || e->row != row) continue;
+    if (best == none || (lowest ? e->mrow > best : e->mrow < best)) best = e->mrow;
+  }
+  return best;
 }
 
 /* A face screen to edit, copied from the native one the first time; it keeps
@@ -307,7 +343,9 @@ static void compose_towers(const uint8_t *r) {
     for (unsigned row = t->top; row <= t->bottom; ++row)
       copy_native(new_cell(t->col, row), r, face_pattern[(row - t->top + t->phase) % 6]);
     if (t->cap) cap(new_cell(t->col, t->top - 1u));
-    base(cell_at(t->col, t->bottom));
+    base(cell_at(t->col, t->bottom), door_mrow(i, t->bottom, true, 12));
+    unsigned top_door = door_mrow(i, t->top, false, 0);
+    if (t->cap && top_door) roof(cell_at(t->col, t->top), top_door);
   }
   for (unsigned i = 0; i < TOWER_EXITS; ++i) {
     const TowerExit *e = &tower_exits[i];
@@ -319,7 +357,7 @@ static void compose_towers(const uint8_t *r) {
   ladder(cell_at(towers[0].col, towers[0].top), 0, 4, 10);
   for (unsigned i = 0; i < TOWER_COUNT; ++i) {
     extend_ladders(&towers[i]);
-    base_ladders(cell_at(towers[i].col, towers[i].bottom));
+    base_ladders(cell_at(towers[i].col, towers[i].bottom), door_mrow(i, towers[i].bottom, true, 12));
   }
   for (unsigned i = 0; i < sizeof(face_exits) / sizeof(*face_exits); ++i) {
     unsigned row = face_exits[i].row;
@@ -331,9 +369,68 @@ static void compose_towers(const uint8_t *r) {
   for (unsigned i = 0; i < sizeof(face_exits) / sizeof(*face_exits); ++i)
     if (face_exits[i].row >= 2 && face_exits[i].row <= 9 && face_exits[i].ladder) face_ladder(r, &face_exits[i]);
 }
+/* Enemies for the towers, placed by rule on the built screens: a Ladder
+ * Yadder ($3B) on the longest ladder of every other screen, riding it up and
+ * down, and a Jamminger ($36) in the open east half of every fourth screen.
+ * None on a screen with a waypoint pad, nor on the Central Tower's start. The
+ * stage's sprite set 4, which its checkpoint loads, has both. */
+enum { TOWER_ENEMY_MAX = 64, TOWER_ENEMY_FLAGS = 0xfd80, ID_LADDER_YADDER = 0x3b, ID_JAMMINGER = 0x36 };
+static MmxMetroidTowerEnemy tower_enemies[TOWER_ENEMY_MAX];
+static unsigned tower_enemy_count;
+unsigned MmxMetroidTowerEnemyCount(void) { return tower_enemy_count; }
+const MmxMetroidTowerEnemy *MmxMetroidTowerEnemyAt(unsigned i) { return i < tower_enemy_count ? tower_enemies + i : NULL; }
+static bool pad_screen(unsigned col, unsigned row) {
+  for (unsigned i = 0; i < WAYPOINT_COUNT; ++i)
+    if (waypoints[i].stage == 7 && waypoints[i].x >> 8 == col && waypoints[i].floor >> 8 == row) return true;
+  return col == START_X >> 8 && (row == START_FLOOR >> 8 || row + 1 == START_FLOOR >> 8);
+}
+static void add_tower_enemy(unsigned tower, unsigned x, unsigned y, unsigned id) {
+  if (tower_enemy_count >= TOWER_ENEMY_MAX) return;
+  MmxMetroidTowerEnemy *e = &tower_enemies[tower_enemy_count++];
+  e->x = (uint16_t)x; e->y = (uint16_t)y; e->id = (uint8_t)id; e->tower = (uint8_t)tower;
+}
+static void place_tower_enemies(void) {
+  tower_enemy_count = 0;
+  for (unsigned i = 0; i < TOWER_COUNT; ++i) {
+    const Tower *t = &towers[i];
+    for (unsigned row = t->top; row <= t->bottom; ++row) {
+      const uint16_t *s = cell_at(t->col, row);
+      if (!s || pad_screen(t->col, row)) continue;
+      if ((row + i) % 2 == 0) {
+        unsigned best = 0, best_col = 0, best_mid = 0;
+        for (unsigned c = 2; c < 15; ++c)
+          for (unsigned m = 0; m < 16;) {
+            unsigned n = 0;
+            while (m + n < 16 && get(s, m + n, c) == MT_LADDER) ++n;
+            if (n > best) { best = n; best_col = c; best_mid = m + n / 2; }
+            m += n ? n : 1;
+          }
+        if (best >= 5) add_tower_enemy(i, t->col * 256u + best_col * 16 + 8, row * 256u + best_mid * 16 + 8, ID_LADDER_YADDER);
+      }
+      if ((row + 2 * i) % 4 == 1) add_tower_enemy(i, t->col * 256u + 176, row * 256u + 72, ID_JAMMINGER);
+    }
+  }
+}
 static bool screen_equal(unsigned a, unsigned b) { return !memcmp(build.mt[a], build.mt[b], sizeof(build.mt[a])); }
 static void write_screen(uint8_t *r, unsigned slot, const uint16_t *s) {
   for (unsigned i = 0; i < 256; ++i) { r[0x2000 + slot * 512 + i * 2] = (uint8_t)s[i]; r[0x2001 + slot * 512 + i * 2] = (uint8_t)(s[i] >> 8); }
+}
+/* A tower screen's background: bands of the face's sky (its two screens in
+ * turn) and of the Sky Tower's two inner walls, the green pipework ($0E) and
+ * the teal machinery ($0F), by the tower's look in the world table. All three
+ * repeat seamlessly down a column, as the stage itself uses them. */
+static unsigned tower_background(unsigned col, unsigned row) {
+  for (unsigned i = 0; i < TOWER_COUNT; ++i) {
+    const Tower *t = &towers[i];
+    if (t->col != col) continue;
+    const TowerLook *k = &tower_looks[i];
+    unsigned at = row < t->top ? 0 : row - t->top, band = at / (k->rows ? k->rows : 32), n = (unsigned)strlen(k->bands);
+    char b = n ? k->bands[band < n ? band : n - 1] : 'S';
+    if (b == 'E') return 0x0e;
+    if (b == 'F') return 0x0f;
+    break;
+  }
+  return (row & 1) ? 0x0a : 0x09;
 }
 /* Writes the composed screens and their layout cells. Identical screens
  * share a slot. */
@@ -347,7 +444,7 @@ static void place_towers(uint8_t *r) {
     else { build_failed = true; build.slot[i] = 0; continue; }
     if (j == i) write_screen(r, build.slot[i], build.mt[i]);
     r[0xe800 + build.row[i] * 32 + build.col[i]] = build.slot[i];
-    if (!build.native_bg[i]) r[0xec00 + build.row[i] * 32 + build.col[i]] = (build.row[i] & 1) ? 0x0a : 0x09; /* background: the face's sky */
+    if (!build.native_bg[i]) r[0xec00 + build.row[i] * 32 + build.col[i]] = (uint8_t)tower_background(build.col[i], build.row[i]);
   }
   /* The face floor, a native screen edited in place: the same ladder every
    * time. */
@@ -360,7 +457,7 @@ static void place_towers(uint8_t *r) {
   static bool reported;
   if (build_failed && !reported) { fprintf(stderr, "[mmx-metroid] the towers do not fit stage 7's free screen slots\n"); reported = true; }
 }
-static void build_towers(uint8_t *r) { compose_towers(r); place_towers(r); }
+static void build_towers(uint8_t *r) { compose_towers(r); place_towers(r); place_tower_enemies(); }
 /* The towers live in level RAM the stage never writes; check them anyway. */
 static bool towers_present(const uint8_t *r) {
   for (unsigned i = 0; i < build.count; ++i) {
@@ -377,7 +474,39 @@ unsigned MmxMetroidTowerSlots(void) { return build.slots; }
  * passage through the pillar at floor level. Copy-on-write into the stage's
  * first unused screen slot. */
 enum { EAGLE_SLOT = 58 };
+/* The level edits (level_edits in the world table) go copy-on-write into
+ * screen slots the stage's layout never uses, from this one up: one slot per
+ * layout cell they touch, in the order the table first touches it, so a load
+ * and a respawn write the same slots. */
+static const uint8_t edit_slots[9] = {0x24, 0x35, 0x3d, 0x39, 0x33, EAGLE_SLOT + 1, 0x30, 0, 0x37};
+enum { EDIT_CELLS = 8 };
+static MmxMetroidState state;
+static void apply_level_edits(uint8_t *r, unsigned stage) {
+  if (stage >= 9 || !edit_slots[stage]) return;
+  uint16_t cells[EDIT_CELLS]; unsigned ncells = 0;
+  for (unsigned i = 0; i < LEVEL_EDIT_COUNT; ++i) {
+    const LevelEdit *e = &level_edits[i];
+    if (e->stage != stage) continue;
+    for (unsigned row = 0; row < e->h; ++row)
+      for (unsigned col = 0; col < e->w; ++col) {
+        unsigned x = e->x + col * 16u, y = e->y + row * 16u, cell = (y >> 8) * 32 + (x >> 8), k = 0;
+        if (x >= 8192 || y >= 8192) continue;
+        while (k < ncells && cells[k] != cell) ++k;
+        if (k == ncells) { if (ncells == EDIT_CELLS) continue; cells[ncells++] = (uint16_t)cell; }
+        unsigned slot = edit_slots[stage] + k;
+        if (slot >= 0x43) continue;
+        if (r[0xe800 + cell] != slot) {
+          memmove(r + 0x2000 + slot * 512, r + 0x2000 + r[0xe800 + cell] * 512, 512);
+          r[0xe800 + cell] = (uint8_t)slot;
+        }
+        unsigned mt = row == 0 && e->top ? e->top : ((y >> 4) & 1) && e->alt ? e->alt : e->mt;
+        unsigned a = 0x2000 + slot * 512 + (((y & 255) >> 4) * 16 + ((x & 255) >> 4)) * 2;
+        r[a] = (uint8_t)mt; r[a + 1] = (uint8_t)(mt >> 8);
+      }
+  }
+}
 static void edit_stage(uint8_t *r, unsigned stage) {
+  apply_level_edits(r, stage);
   if (stage != 5) return;
   unsigned cell = 0xe800 + 6 * 32;
   if (r[cell] != EAGLE_SLOT) {
@@ -390,9 +519,21 @@ static void edit_stage(uint8_t *r, unsigned stage) {
 
 static void put(uint8_t *r, unsigned a, unsigned v) { r[a] = (uint8_t)v; r[a + 1] = (uint8_t)(v >> 8); }
 static unsigned word(const uint8_t *r, unsigned a) { return r[a] | r[a + 1] << 8; }
+/* Whether the level's metatile at (x, y) is solid: its collision class (the
+ * stage's table, pointed to from $86:8EE0) is $30 or more. */
+static bool solid_at(const uint8_t *r, unsigned stage, unsigned x, unsigned y) {
+  size_t n = 0;
+  const uint8_t *rom = MmxMetroidRom(&n);
+  if (!rom || stage >= MMX_METROID_STAGES || x >= 8192 || y >= 8192 || 0x30ee0 + 39 > n) return false;
+  size_t p = 0x30ee0 + stage * 3;
+  unsigned long a = rom[p] | rom[p + 1] << 8 | (unsigned long)rom[p + 2] << 16;
+  size_t table = ((a >> 16) & 0x7f) * 0x8000 + (a & 0x7fff);
+  unsigned screen = r[0xe800 + (y >> 8) * 32 + (x >> 8)];
+  unsigned mt = word(r, 0x2000 + screen * 512 + ((y & 255) >> 4) * 32 + ((x & 255) >> 4) * 2);
+  return table + mt < n && (rom[table + mt] & 0x3f) >= 0x30;
+}
 
 static bool enabled, reveal;
-static MmxMetroidState state;
 
 /* Camera borders ($1E56.. current, $1E5E.. targets: left, right, top,
  * bottom). In a tower they are the tower's column over its full height; the
@@ -537,14 +678,18 @@ static bool valid_station(unsigned stage, unsigned cp, unsigned side) {
       (side == MMX_METROID_NONE || (side < SIDE_COUNT && side_at(side)->stage == stage));
 }
 static bool valid_side(unsigned side) { return side == MMX_METROID_NONE || side < SIDE_COUNT; }
+static bool valid_warp(unsigned w) {
+  return w <= WAYPOINT_COUNT || (w >= WARP_DROP && w < WARP_DROP + DROP_COUNT) || (w >= WARP_CLIMB && w < WARP_CLIMB + CLIMB_COUNT);
+}
 bool MmxMetroidValidState(const MmxMetroidState *s) {
   if (!s || s->version != MMX_METROID_STATE_VERSION || s->phase > MMX_METROID_PLAYING ||
       s->pending > MMX_METROID_LOADING || s->choice > 1 || s->new_game > 2 || s->map_open > 1 || s->map_zoom > 1 ||
       s->map_paused > 1 || s->target_stage >= MMX_METROID_STAGES || s->target_cp > 7 || s->arrive_facing > 2 ||
       s->cleared_stage > MMX_METROID_STAGES || s->fade_in > 1 || s->borders_held > 1 || s->beam_drops > 4 ||
       s->respawn > 2 || s->arrive_cp > 7 || !valid_station(s->station_stage, s->station_cp, s->station_side) ||
-      s->warp_menu > WAYPOINT_COUNT || s->warp_to > WAYPOINT_COUNT || (s->waypoints >> WAYPOINT_COUNT) ||
-      (s->upgrades >> UPGRADE_COUNT))
+      s->warp_menu > WAYPOINT_COUNT || !valid_warp(s->warp_to) || (s->waypoints >> WAYPOINT_COUNT) ||
+      (s->upgrades >> UPGRADE_COUNT) || (DROP_COUNT < 32 && (s->drops_used >> DROP_COUNT)) ||
+      (CLIMB_COUNT < 32 && (s->climbs_used >> CLIMB_COUNT)))
     return false;
   if (!valid_side(s->near_seam) || !valid_side(s->cross_side) || !valid_side(s->arrive_side) ||
       (s->break_seam != MMX_METROID_NONE && s->break_seam >= SEAM_COUNT) ||
@@ -564,10 +709,12 @@ void MmxMetroidSetState(const MmxMetroidState *s) {
  * so collecting an item or reaching a new room is never lost. */
 static const uint16_t progress_bytes[] = {0x1f7e, 0x1f83, 0x1f84, 0x1f85, 0x1f86, 0x1f87, 0x1f88, 0x1f89, 0x1f8a,
   0x1f8b, 0x1f8c, 0x1f8d, 0x1f8e, 0x1f8f, 0x1f90, 0x1f91, 0x1f92, 0x1f93, 0x1f94, 0x1f95, 0x1f96, 0x1f99, 0x1f9a, 0x1f9c};
-enum { PROGRESS = sizeof(progress_bytes) / sizeof(*progress_bytes), SAVE_VERSION = 4 };
+enum { PROGRESS = sizeof(progress_bytes) / sizeof(*progress_bytes), SAVE_VERSION = 5 };
 /* Version 4 added the waypoints. A version 3 save is the same image without
  * them, its checksum where they now begin; it still loads. The upgrades
- * word was reserved, and zero, in the first version 4 saves. */
+ * word was reserved, and zero, in the first version 4 saves. Version 5 added
+ * the drops and climbs used; a version 4 save, likewise without them, loads
+ * with none used. */
 typedef struct SaveImage {
   char magic[8];
   uint32_t version, frames;
@@ -577,10 +724,12 @@ typedef struct SaveImage {
   uint8_t progress[PROGRESS];
   uint8_t visited[MMX_METROID_STAGES][128];
   uint16_t waypoints, upgrades;
+  uint32_t drops_used, climbs_used;
   uint32_t checksum;
 } SaveImage;
-enum { SAVE_V3_BYTES = offsetof(SaveImage, waypoints) + 4 };
+enum { SAVE_V3_BYTES = offsetof(SaveImage, waypoints) + 4, SAVE_V4_BYTES = offsetof(SaveImage, drops_used) + 4 };
 _Static_assert(offsetof(SaveImage, waypoints) % 4 == 0, "a version 3 save's checksum sits where waypoints begin");
+_Static_assert(offsetof(SaveImage, drops_used) % 4 == 0, "a version 4 save's checksum sits where drops_used begins");
 static SaveImage saved, written;
 static bool saved_valid, save_checked, backup_pending, write_failed;
 static unsigned write_cooldown;
@@ -614,13 +763,21 @@ static void read_save(void) {
       s.version = SAVE_VERSION; s.waypoints = 1; s.upgrades = 0; s.checksum = checksum(&s); got = sizeof(s);
     }
   }
+  if (got == SAVE_V4_BYTES && !memcmp(s.magic, "MMXMVSAV", 8) && s.version == 4) {
+    uint32_t sum;
+    memcpy(&sum, (const uint8_t *)&s + offsetof(SaveImage, drops_used), sizeof(sum));
+    if (sum == checksum_of(&s, offsetof(SaveImage, drops_used))) {
+      s.version = SAVE_VERSION; s.drops_used = s.climbs_used = 0; s.checksum = checksum(&s); got = sizeof(s);
+    }
+  }
   if (got >= 12 && !memcmp(s.magic, "MMXMVSAV", 8) && s.version < 3) {
     fprintf(stderr, "[mmx-metroid] %s comes from an earlier layout of the world; starting a new game\n", path);
     return;
   }
   if (got != sizeof(s) || memcmp(s.magic, "MMXMVSAV", 8) || s.version != SAVE_VERSION || s.checksum != checksum(&s) ||
       !valid_station(s.station_stage, s.station_cp, s.station_side) || (SEAM_COUNT < 64 && (s.unlocked >> SEAM_COUNT)) ||
-      (s.waypoints >> WAYPOINT_COUNT) || (s.upgrades >> UPGRADE_COUNT)) {
+      (s.waypoints >> WAYPOINT_COUNT) || (s.upgrades >> UPGRADE_COUNT) ||
+      (DROP_COUNT < 32 && (s.drops_used >> DROP_COUNT)) || (CLIMB_COUNT < 32 && (s.climbs_used >> CLIMB_COUNT))) {
     fprintf(stderr, "[mmx-metroid] ignoring unreadable save %s\n", path);
     return;
   }
@@ -635,6 +792,7 @@ static void capture(SaveImage *s, const uint8_t *r) {
   for (unsigned i = 0; i < PROGRESS; ++i) s->progress[i] = r[progress_bytes[i]];
   memcpy(s->visited, state.visited, sizeof(s->visited));
   s->waypoints = state.waypoints; s->upgrades = state.upgrades;
+  s->drops_used = state.drops_used; s->climbs_used = state.climbs_used;
   s->checksum = checksum(s);
 }
 static void write_save(const SaveImage *s) {
@@ -678,6 +836,7 @@ static void new_game(uint8_t *r) {
   r[0x1f99] = 0; r[0x1f9a] = 16; r[0x1f9c] = 0; r[0x1f7e] &= 0x7f; r[0x1f80] = 2;
   r[0x1f7c] &= (uint8_t)~0x40;
   state.unlocked = 0; state.frames = 0; state.waypoints = 1; state.upgrades = 0;
+  state.drops_used = state.climbs_used = 0;
   set_station_start();
   memset(state.visited, 0, sizeof(state.visited));
   if (saved_valid && !MmxNetplayActive()) backup_pending = true;
@@ -697,6 +856,7 @@ static void continue_game(uint8_t *r) {
   memcpy(state.visited, saved.visited, sizeof(state.visited));
   state.waypoints = saved.waypoints | 1;
   state.upgrades = (uint8_t)saved.upgrades;
+  state.drops_used = saved.drops_used; state.climbs_used = saved.climbs_used;
 }
 /* x 0: the checkpoint's own spawn. facing: 0 native, 1 right, 2 left. */
 static void begin_load(uint8_t *r, unsigned stage, unsigned cp, unsigned x, unsigned y, unsigned facing, unsigned side) {
@@ -776,9 +936,23 @@ static void flow_hook(CpuState *cpu, uint32_t pc) {
 static void gameplay_hook(CpuState *cpu, uint32_t pc) {
   (void)cpu;
   if (!MmxMetroidActive() || state.pending != MMX_METROID_REQUESTED) return;
-  if (state.warp_to && state.warp_to <= WAYPOINT_COUNT) {
-    const MmxMetroidWaypoint *w = waypoints + state.warp_to - 1;
+  unsigned warp = state.warp_to;
+  if (warp && warp <= WAYPOINT_COUNT) {
+    const MmxMetroidWaypoint *w = waypoints + warp - 1;
     begin_load(g_ram, w->stage, w->cp, w->x, w->floor - 17u, 0, MMX_METROID_NONE);
+  } else if (warp >= WARP_DROP && warp < WARP_DROP + DROP_COUNT) {
+    /* Straight below where X fell, on the map, kept to the landing strip;
+     * still facing the way he was. */
+    const MmxMetroidDrop *d = drops + (warp - WARP_DROP);
+    state.drops_used |= 1u << (warp - WARP_DROP); /* the map draws it from now on */
+    int x = (int)word(g_ram, 0xbad) + rooms[d->room].ox - rooms[d->to].ox;
+    x = x < d->lx0 ? d->lx0 : x > d->lx1 ? d->lx1 : x;
+    begin_load(g_ram, d->stage, d->cp, (unsigned)x, d->floor - 17u, (g_ram[0xc11] & 0x40) ? 1 : 2, MMX_METROID_NONE);
+    state.warp_to = (uint8_t)warp; /* land() drops X into view */
+  } else if (warp >= WARP_CLIMB && warp < WARP_CLIMB + CLIMB_COUNT) {
+    const MmxMetroidClimb *c = climbs + (warp - WARP_CLIMB);
+    state.climbs_used |= 1u << (warp - WARP_CLIMB);
+    begin_load(g_ram, c->stage, c->cp, c->x, c->floor - 17u, c->facing, MMX_METROID_NONE);
   } else if (state.cross_side < SIDE_COUNT) {
     arrive_at_side(g_ram, state.cross_side);
   } else {
@@ -817,6 +991,24 @@ static unsigned waypoint_near(unsigned stage, int x, int feet) {
   return MMX_METROID_NONE;
 }
 
+/* The camera borders of an arrival without a seam side, by where X arrives
+ * (feet at `feet`): on a pad, on a pit's landing strip, at the top of a climb.
+ * NULL: none of these. A death respawn at such a station finds them the same
+ * way. */
+static const uint16_t *arrival_cam(unsigned stage, unsigned x, unsigned feet) {
+  unsigned pad = waypoint_near(stage, (int)x, (int)feet);
+  if (pad < WAYPOINT_COUNT) return waypoints[pad].cam;
+  for (unsigned i = 0; i < DROP_COUNT; ++i) {
+    const MmxMetroidDrop *d = drops + i;
+    if (d->stage == stage && x >= d->lx0 && x <= d->lx1 && feet == d->floor) return d->cam;
+  }
+  for (unsigned i = 0; i < CLIMB_COUNT; ++i) {
+    const MmxMetroidClimb *c = climbs + i;
+    if (c->stage == stage && x == c->x && feet == c->floor) return c->cam;
+  }
+  return NULL;
+}
+
 /* $80:9DF8, on every stage load and respawn, after the checkpoint camera and
  * before the first full screen draw: build the towers and the native stage
  * edits, then aim the camera at the arrival point so the draw shows it. A
@@ -833,7 +1025,10 @@ static void camera_hook(CpuState *cpu, uint32_t pc) {
       stage == state.station_stage;
   state.respawn = 0;
   state.borders_held = 0; /* the checkpoint just set the native borders */
-  if (stage == 7) build_towers(g_ram);
+  if (stage == 7) {
+    build_towers(g_ram);
+    memset(g_ram + TOWER_ENEMY_FLAGS, 0, TOWER_ENEMY_MAX);
+  }
   edit_stage(g_ram, stage);
   for (unsigned i = 0; i < CHECKPOINT_CAMS; ++i)
     if (checkpoint_cams[i].stage == stage && checkpoint_cams[i].cp == g_ram[0x1f81]) set_borders(g_ram, checkpoint_cams[i].cam);
@@ -848,15 +1043,17 @@ static void camera_hook(CpuState *cpu, uint32_t pc) {
     const MmxMetroidSide *d = side_at(state.arrive_side);
     if (d->stage == stage && (d->cam[0] | d->cam[1] | d->cam[2] | d->cam[3])) set_borders(g_ram, d->cam);
   } else {
-    unsigned pad = waypoint_near(stage, state.arrive_x, state.arrive_y + 17);
-    const MmxMetroidWaypoint *w = pad < WAYPOINT_COUNT ? waypoints + pad : NULL;
-    if (w && (w->cam[0] | w->cam[1] | w->cam[2] | w->cam[3])) set_borders(g_ram, w->cam);
+    const uint16_t *cam = arrival_cam(stage, state.arrive_x, state.arrive_y + 17);
+    if (cam && (cam[0] | cam[1] | cam[2] | cam[3])) set_borders(g_ram, cam);
   }
   state.room = (uint8_t)MmxMetroidRoomIndex(stage, state.arrive_x, state.arrive_y);
   clamping = false; /* the stage has just set its borders */
   track_borders(g_ram, state.arrive_x, state.arrive_y);
   int cx = (int)state.arrive_x - 128, cy = (int)state.arrive_y - 112;
   int l = (int)word(g_ram, 0x1e56), rr = (int)word(g_ram, 0x1e58), t = (int)word(g_ram, 0x1e5a), b = (int)word(g_ram, 0x1e5c);
+  /* Out of a pit, the view is as high as it goes with the landing floor still
+   * in it, so X can fall into view (see land()). */
+  if (state.warp_to >= WARP_DROP && state.warp_to < WARP_DROP + DROP_COUNT) cy = (int)state.arrive_y + 17 - 200;
   if (cx > rr) cx = rr;
   if (cx < l) cx = l;
   if (cy > b) cy = b;
@@ -1019,6 +1216,44 @@ static void clear_arrival(uint8_t *r) {
     put(r, e, 0); put(r, e + 2, 0); put(r, e + 0x0e, 0); /* $82:8398 */
   }
 }
+/* The towers' enemies are spawned as the native spawner ($80:DD5D) spawns a
+ * level's: into a free enemy slot, with the slot's +$0C pointing at a spawn
+ * flag that is set while the enemy is in play. The enemy clears it when it
+ * leaves the screen ($82:8387), and it comes back once the camera next
+ * reaches its place. The flags sit past the spawn table stage 7 uses, and are
+ * cleared on every load and respawn of the stage. An enemy comes in from just
+ * out of view, or, on a load, wherever the view holds it, except beside the
+ * arrival point. */
+_Static_assert(TOWER_ENEMY_FLAGS + TOWER_ENEMY_MAX <= SPAWN_TABLE_END, "the tower enemies' flags stay in the cleared spawn table");
+unsigned MmxMetroidTowerEnemyFlag(unsigned i) { return TOWER_ENEMY_FLAGS + i; }
+static unsigned free_enemy_slot(const uint8_t *r) {
+  for (unsigned k = 0; k < ENEMY_SLOT_COUNT; ++k) {
+    unsigned e = ENEMY_SLOTS + k * ENEMY_SLOT_SIZE;
+    if (!r[e] && !r[e + 1]) return e;
+  }
+  return 0;
+}
+static void spawn_tower_enemies(uint8_t *r, bool loading) {
+  int cx = (int)word(r, 0x1e4d), cy = (int)word(r, 0x1e50);
+  for (unsigned i = 0; i < tower_enemy_count; ++i) {
+    const MmxMetroidTowerEnemy *t = &tower_enemies[i];
+    unsigned flag = TOWER_ENEMY_FLAGS + i;
+    if (r[flag]) continue;
+    int dx = (int)t->x - cx, dy = (int)t->y - cy;
+    if (dx < 0 || dx >= 256) continue;
+    if (loading) {
+      if (dy < -16 || dy >= 240) continue;
+      if (abs((int)t->x - (int)state.arrive_x) < 64 && abs((int)t->y - (int)state.arrive_y) < 80) continue;
+    } else if (!((dy >= -40 && dy < -8) || (dy >= 232 && dy < 264))) {
+      continue;
+    }
+    unsigned e = free_enemy_slot(r);
+    if (!e) return;
+    put(r, e + 8, t->y); r[e + 0x0a] = t->id; r[e + 0x0b] = 0;
+    put(r, e + 5, t->x); r[e + 6] &= 0x1f;
+    r[e] = 1; put(r, e + 0x0c, flag); r[flag] = 1;
+  }
+}
 /* $80:99ED: the load's scroll-in from above ($80:99C6) is over. It spawned
  * the enemies in view, and none of them has run yet. */
 static void spawned_hook(CpuState *cpu, uint32_t pc) {
@@ -1028,6 +1263,7 @@ static void spawned_hook(CpuState *cpu, uint32_t pc) {
   if (stage != state.target_stage) return;
   clear_arrival(g_ram);
   arrival_zones(g_ram, stage, state.arrive_x, state.arrive_y);
+  if (stage == 7) spawn_tower_enemies(g_ram, true);
 }
 
 /* Short masked transitions. $80:899B fades out and $80:8979 fades in (X:
@@ -1079,7 +1315,8 @@ void MmxMetroidHostFrame(void) {
   bool progress = memcmp(now.progress, written.progress, sizeof(now.progress)) || now.unlocked != written.unlocked ||
       now.station_stage != written.station_stage || now.station_x != written.station_x ||
       now.station_y != written.station_y || now.station_side != written.station_side ||
-      now.waypoints != written.waypoints || now.upgrades != written.upgrades || !saved_valid;
+      now.waypoints != written.waypoints || now.upgrades != written.upgrades ||
+      now.drops_used != written.drops_used || now.climbs_used != written.climbs_used || !saved_valid;
   bool explored = memcmp(now.visited, written.visited, sizeof(now.visited)) != 0;
   if (progress || (explored && !write_cooldown)) { write_save(&now); write_cooldown = 600; }
 }
@@ -1297,6 +1534,40 @@ static void seams_tick(uint8_t *r, uint16_t in) {
   if (!pushed) state.pushing = 0;
   state.near_seam = (uint8_t)near;
 }
+/* --------------------------------------------------------- drops, climbs -- */
+
+unsigned MmxMetroidDropCount(void) { return DROP_COUNT; }
+const MmxMetroidDrop *MmxMetroidDropAt(unsigned i) { return i < DROP_COUNT ? drops + i : NULL; }
+unsigned MmxMetroidClimbCount(void) { return CLIMB_COUNT; }
+const MmxMetroidClimb *MmxMetroidClimbAt(unsigned i) { return i < CLIMB_COUNT ? climbs + i : NULL; }
+/* X dies once he falls 256 px below the view's top (y, his middle); over a
+ * drop's pit he leaves a little before. */
+enum { PIT_LINE = 236 };
+static bool drops_tick(const uint8_t *r) {
+  int px = (int)word(r, 0xbad), below = (int)word(r, 0xbb0) - (int)word(r, 0x1e50);
+  if (below < PIT_LINE) return false;
+  for (unsigned i = 0; i < DROP_COUNT; ++i) {
+    const MmxMetroidDrop *d = drops + i;
+    if (d->room != state.room || rooms[d->room].stage != r[0x1f7a] || px < d->x0 || px > d->x1) continue;
+    state.pending = MMX_METROID_REQUESTED; state.warp_to = (uint8_t)(WARP_DROP + i);
+    state.cross_side = state.near_seam = MMX_METROID_NONE;
+    return true;
+  }
+  return false;
+}
+static bool climbs_tick(const uint8_t *r) {
+  int px = (int)word(r, 0xbad), feet = (int)word(r, 0xbb0) + 17;
+  for (unsigned i = 0; i < CLIMB_COUNT; ++i) {
+    const MmxMetroidClimb *c = climbs + i;
+    if (c->room != state.room || rooms[c->room].stage != r[0x1f7a] || px < c->x0 || px > c->x1 || feet > c->top) continue;
+    state.pending = MMX_METROID_REQUESTED; state.warp_to = (uint8_t)(WARP_CLIMB + i);
+    state.cross_side = state.near_seam = MMX_METROID_NONE;
+    sound(g_ram, SFX_ARRIVE);
+    return true;
+  }
+  return false;
+}
+
 /* X's room, from his position; a change of room without a seam (climbing
  * into Kuwanger's tower, the Mine's drop to its depths) shows the new name. */
 static void track_room(const uint8_t *r) {
@@ -1338,12 +1609,23 @@ bool MmxMetroidFrame(uint8_t *r) {
   track_borders(r, word(r, 0xbad), word(r, 0xbb0));
   upgrades_tick(r);
   if (pad_tick(r, in, pressed)) return true;
+  if (drops_tick(r) || climbs_tick(r)) return false;
   seams_tick(r, in);
   return false;
 }
 
 bool MmxMetroidVisited(const MmxMetroidState *s, unsigned stage, unsigned x, unsigned y) {
   return stage < MMX_METROID_STAGES && x < 32 && y < 32 && (s->visited[stage][y * 4 + x / 8] >> (x & 7) & 1);
+}
+/* X has stood in one of the room's screens. A screen two rooms share (cut
+ * mid-screen) counts for both. */
+bool MmxMetroidRoomVisited(const MmxMetroidState *s, unsigned room) {
+  if (room >= ROOM_COUNT) return false;
+  const MmxMetroidRoom *m = rooms + room;
+  for (unsigned y = m->y0 >> 8; y < (m->y1 + 255u) >> 8; ++y)
+    for (unsigned x = m->x0 >> 8; x < (m->x1 + 255u) >> 8; ++x)
+      if (MmxMetroidVisited(s, m->stage, x, y)) return true;
+  return false;
 }
 bool MmxMetroidStageVisited(const MmxMetroidState *s, unsigned stage) {
   if (stage >= MMX_METROID_STAGES) return false;
@@ -1357,7 +1639,7 @@ static void arrived(unsigned x, unsigned y) {
   state.pending = MMX_METROID_IDLE; state.seam_cooldown = 20; state.banner = 150;
   state.station_stage = state.target_stage; state.station_cp = state.target_cp; state.station_side = state.arrive_side;
   state.station_x = (uint16_t)x; state.station_y = (uint16_t)y;
-  state.arrive_cp = state.target_cp; state.room = MMX_METROID_NONE;
+  state.arrive_cp = state.target_cp; state.room = MMX_METROID_NONE; state.warp_to = 0;
   if (state.station_side < SIDE_COUNT && side_at(state.station_side)->stage != state.station_stage)
     state.station_side = MMX_METROID_NONE;
 }
@@ -1403,7 +1685,17 @@ static void land(uint8_t *r) {
   if (state.arrive_facing == 2) { r[0xc11] &= (uint8_t)~0x40; r[0xbb9] &= (uint8_t)~0x40; }
   memset(r + 0xbde, 0, 6); /* the pad mirrors still hold the last input before the load */
   state.fade_in = 1; state.grace = ARRIVAL_GRACE;
+  bool drop = state.warp_to >= WARP_DROP && state.warp_to < WARP_DROP + DROP_COUNT;
   arrived(state.arrive_x, y);
+  /* Out of a pit: X falls in from the view's top, or from under the ceiling
+   * over the landing floor, onto that floor, the station a death returns to. */
+  if (drop) {
+    unsigned top = word(r, 0x1e50) + 24u, lift = y;
+    while (lift >= top + 16 && !solid_at(r, r[0x1f7a], state.arrive_x - 6, lift - 32) &&
+           !solid_at(r, r[0x1f7a], state.arrive_x + 6, lift - 32))
+      lift -= 16;
+    if (lift + 24 < y) put(r, 0xbb0, lift);
+  }
 }
 
 /* X has just been hit for the last time. Death returns to the station, the
@@ -1462,7 +1754,11 @@ void MmxMetroidAfterFrame(uint8_t *r) {
   /* X died: the level moves to $D3=6 on the fatal hit's frame. */
   bool dying = r[0xd1] == 2 && (r[0xd3] == 4 || r[0xd3] == 6) && r[0xba9] == 2 && !r[0x1f7f];
   if (dying && state.pending == MMX_METROID_IDLE && !x_alive(r) && !state.respawn) on_death(r);
-  if (in_gameplay(r) && x_alive(r)) { track_room(r); track_borders(r, word(r, 0xbad), word(r, 0xbb0)); }
-  else clamping = false;
+  if (in_gameplay(r) && x_alive(r)) {
+    track_room(r); track_borders(r, word(r, 0xbad), word(r, 0xbb0));
+    if (stage == 7 && state.pending == MMX_METROID_IDLE) spawn_tower_enemies(r, false);
+  } else {
+    clamping = false;
+  }
   if (r[0xd3] == 4 && r[0xba9] == 2) visit(stage, word(r, 0xbad) >> 8, word(r, 0xbb0) >> 8);
 }

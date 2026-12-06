@@ -459,6 +459,10 @@ typedef struct MapView { int x0, y0, w, h, scale, cx16, cy16; } MapView;
 static int floordiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
 static int map_px(const MapView *v, int world16) { return v->x0 + v->w / 2 + floordiv((world16 - v->cx16) * v->scale, 256); }
 static int map_py(const MapView *v, int world16) { return v->y0 + v->h / 2 + floordiv((world16 - v->cy16) * v->scale, 256); }
+/* The same for world pixels. */
+static int map_wx(const MapView *v, int wx) { return v->x0 + v->w / 2 + floordiv((wx - v->cx16 * 16) * v->scale, 4096); }
+static int map_wy(const MapView *v, int wy) { return v->y0 + v->h / 2 + floordiv((wy - v->cy16 * 16) * v->scale, 4096); }
+static const uint32_t PATH_COLOR = 0xFFE8F0FFu; /* drops' and climbs' dashed lines */
 /* A screen of a room is seen once X has been on it. A bridge, a door's
  * corridor drawn between a room and a tower, counts as seen with the tower
  * screen beside it. */
@@ -485,6 +489,47 @@ static void world_of(unsigned stage, unsigned x, unsigned y, unsigned fallback, 
   if (m && m->stage != stage) m = NULL;
   *wx = (m ? m->ox : 0) + (int)x; *wy = (m ? m->oy : 0) + (int)y;
 }
+/* ---------------------------------------------------------------- paths -- */
+
+/* The lowest screen row a room has in screen column x, or -1. */
+static int bottom_row(unsigned room, unsigned x) {
+  const MmxMetroidRoom *m = MmxMetroidRoomAt(room);
+  for (int y = (int)(m->y1 / 256u) - 1; y >= (int)(m->y0 / 256u); --y)
+    if (MmxMetroidRoomScreen(room, x, (unsigned)y)) return y;
+  return -1;
+}
+/* A drop or a climb as the map draws it, in world pixels: a vertical line at
+ * the spot X takes it, from where he leaves one room to the height of the
+ * floor he lands on in the other. A drop runs down from the foot of its pit
+ * (the bottom of the room's screens under the pit's middle), a climb up from
+ * its top. used: X has been through it. */
+typedef struct MapPath { int x, y0, y1; bool used; } MapPath;
+static bool drop_path(const MmxMetroidState *s, unsigned i, MapPath *p) {
+  const MmxMetroidDrop *d = MmxMetroidDropAt(i);
+  const MmxMetroidRoom *a = d ? MmxMetroidRoomAt(d->room) : NULL, *b = d ? MmxMetroidRoomAt(d->to) : NULL;
+  if (!a || !b) return false;
+  int x = (d->x0 + d->x1) / 2, row = bottom_row(d->room, (unsigned)x >> 8);
+  p->x = a->ox + x; p->y0 = a->oy + (row < 0 ? (int)a->y1 : (row + 1) * 256); p->y1 = b->oy + d->floor;
+  p->used = (s->drops_used >> i) & 1;
+  return true;
+}
+static bool climb_path(const MmxMetroidState *s, unsigned i, MapPath *p) {
+  const MmxMetroidClimb *c = MmxMetroidClimbAt(i);
+  const MmxMetroidRoom *a = c ? MmxMetroidRoomAt(c->room) : NULL, *b = c ? MmxMetroidRoomAt(c->to) : NULL;
+  if (!a || !b) return false;
+  p->x = a->ox + (c->x0 + c->x1) / 2; p->y0 = a->oy + c->top; p->y1 = b->oy + c->floor;
+  p->used = (s->climbs_used >> i) & 1;
+  return true;
+}
+bool MmxMetroidMapShowsDrop(const MmxMetroidState *s, unsigned index) {
+  MapPath p;
+  return drop_path(s, index, &p) && (p.used || MmxMetroidRevealMap());
+}
+bool MmxMetroidMapShowsClimb(const MmxMetroidState *s, unsigned index) {
+  MapPath p;
+  return climb_path(s, index, &p) && (p.used || MmxMetroidRevealMap());
+}
+
 typedef struct Label { int x, y, w; } Label;
 static bool label_free(const Label *placed, unsigned n, int x, int y, int w) {
   for (unsigned k = 0; k < n; ++k)
@@ -631,6 +676,29 @@ static void map_screen(Canvas *c, const MmxMetroidState *s, const uint8_t *ram, 
     if (big) rect(c, mx - 1, my - 1, dw + 2, dh + 2, 0xFF000000u);
     rect(c, mx, my, dw, dh, col);
   }
+  /* Drops and climbs X has been through: a dashed line from where X leaves
+   * a room to the height of the floor he lands on, shadowed like the text,
+   * and in the zoomed view a head at the landing end. The dashes keep to the
+   * canvas's rows, so a pit and the ladder under it, both used, make one line
+   * with a head at each end. */
+  clip_x0 = v.x0; clip_y0 = v.y0; clip_x1 = v.x0 + v.w; clip_y1 = v.y0 + v.h;
+  for (unsigned i = 0; i < MmxMetroidDropCount() + MmxMetroidClimbCount(); ++i) {
+    MapPath p;
+    bool drop = i < MmxMetroidDropCount();
+    if (!(drop ? drop_path(s, i, &p) : climb_path(s, i - MmxMetroidDropCount(), &p)) || !(p.used || MmxMetroidRevealMap()))
+      continue;
+    int x = map_wx(&v, p.x), y0 = map_wy(&v, p.y0), y1 = map_wy(&v, p.y1);
+    int back = y1 > y0 ? -1 : 1; /* from the head toward the start */
+    for (int pass = 0; pass < 2; ++pass) {
+      int o = pass ? 0 : 1;
+      uint32_t col = pass ? PATH_COLOR : 0xFF000000u;
+      for (int y = y0 < y1 ? y0 : y1; y <= (y0 < y1 ? y1 : y0); ++y)
+        if (y % 5 < 3) pset(c, x + o, y + o, col);
+      if (!big) continue;
+      for (int k = 0; k <= 2; ++k) { pset(c, x - k + o, y1 + back * k + o, col); pset(c, x + k + o, y1 + back * k + o, col); }
+    }
+  }
+  clip_x0 = clip_y0 = 0; clip_x1 = clip_y1 = 1 << 20;
   /* Waypoints: found ones lit, others once their screen has been seen; the
    * warp menu's choice blinks. */
   for (unsigned i = 0; i < MmxMetroidWaypointCount(); ++i) {

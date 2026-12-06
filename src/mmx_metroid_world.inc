@@ -4,12 +4,12 @@
  * level, cut at screen boundaries where the floor is flat. */
 
 static const MmxMetroidRoom rooms[] = {
-  { 7, MMX_METROID_ROOM_SHAFT ,  1536,  2816,  1792,  8192,      0,      0, 0xFFE8E070u, "CENTRAL TOWER", "CENTRAL TOWER"}, /* 0 */
-  { 7, MMX_METROID_ROOM_SHAFT ,  2816,  2304,  3072,  4864,   2304,      0, 0xFFE8E070u, "MIDDLE SPIRE", "CENTRAL TOWER"}, /* 1 */
-  { 7, MMX_METROID_ROOM_SHAFT ,  3328,   256,  3584,  2560,   2816,   -256, 0xFFE8E070u, "NORTH SPIRE", "CENTRAL TOWER"}, /* 2 */
-  { 7, MMX_METROID_ROOM_SHAFT ,  3840,  4864,  4096,  7936,   3072,      0, 0xFFE8E070u, "SOUTH SPIRE", "CENTRAL TOWER"}, /* 3 */
-  { 7, MMX_METROID_ROOM_SHAFT ,  4352,  4864,  4608,  8192,  -5632,    768, 0xFFE8E070u, "WEST SPIRE", "CENTRAL TOWER"}, /* 4 */
-  { 7, MMX_METROID_ROOM_SHAFT ,  2304,   256,  2560,  8192,   8960,   -256, 0xFFE8E070u, "EAST TOWER", "CENTRAL TOWER"}, /* 5 */
+  { 7, MMX_METROID_ROOM_SHAFT ,  1536,  2816,  1792,  7936,      0,      0, 0xFFE8E070u, "CENTRAL TOWER", "CENTRAL TOWER"}, /* 0 */
+  { 7, MMX_METROID_ROOM_SHAFT ,  2816,  2816,  3072,  4352,   2304,      0, 0xFFE8E070u, "MIDDLE SPIRE", "CENTRAL TOWER"}, /* 1 */
+  { 7, MMX_METROID_ROOM_SHAFT ,  3328,  1280,  3584,  2048,   2816,   -256, 0xFFE8E070u, "NORTH SPIRE", "CENTRAL TOWER"}, /* 2 */
+  { 7, MMX_METROID_ROOM_SHAFT ,  3840,  5376,  4096,  7168,   3072,      0, 0xFFE8E070u, "SOUTH SPIRE", "CENTRAL TOWER"}, /* 3 */
+  { 7, MMX_METROID_ROOM_SHAFT ,  4352,  5376,  4608,  7680,  -5632,    768, 0xFFE8E070u, "WEST SPIRE", "CENTRAL TOWER"}, /* 4 */
+  { 7, MMX_METROID_ROOM_SHAFT ,  2304,   256,  2560,  7936,   8960,   -256, 0xFFE8E070u, "EAST TOWER", "CENTRAL TOWER"}, /* 5 */
   { 7, MMX_METROID_ROOM_BRIDGE,  2048,   256,  2304,   512,   8960,   -256, 0xFFE8E070u, "EAST TOWER", "CENTRAL TOWER"}, /* 6 */
   { 7, MMX_METROID_ROOM_BRIDGE,  2048,  3328,  2304,  3584,   8960,   -256, 0xFFE8E070u, "EAST TOWER", "CENTRAL TOWER"}, /* 7 */
   { 7, MMX_METROID_ROOM_FREE  ,     0,     0,  2048,  6144,      0,      0, 0xFFC870E8u, "SKY TOWER", "SKY TOWER"}, /* 8 */
@@ -50,7 +50,7 @@ static const MmxMetroidRoom rooms[] = {
    * keep the West Spire's face phases, one row lower, so most of its screens
    * share the West Spire's slots. The Scrap Yard's door is a screen east of
    * the Highway Ramp's, so a bridge reaches it on the map. */
-  { 7, MMX_METROID_ROOM_SHAFT ,  4864,  5120,  5120,  8192, -11008,    784, 0xFFE8E070u, "FAR WEST TOWER", "CENTRAL TOWER"}, /* 41 */
+  { 7, MMX_METROID_ROOM_SHAFT ,  4864,  5376,  5120,  8192, -11008,    784, 0xFFE8E070u, "FAR WEST TOWER", "CENTRAL TOWER"}, /* 41 */
   { 7, MMX_METROID_ROOM_BRIDGE,  5120,  7680,  5376,  7936, -11008,    784, 0xFFE8E070u, "FAR WEST TOWER", "CENTRAL TOWER"}, /* 42 */
 };
 enum { ROOM_COUNT = sizeof(rooms) / sizeof(*rooms) };
@@ -107,17 +107,31 @@ static const MmxMetroidSeam seams[] = {
 enum { SEAM_COUNT = sizeof(seams) / sizeof(*seams), SIDE_COUNT = SEAM_COUNT * 2 };
 
 /* Towers in stage 7: room, layout column, top and bottom screen rows, the
- * face pattern's phase at the top, and whether a cap closes the top. */
+ * face pattern's phase at the top, and whether a cap closes the top. Each
+ * runs from its highest door to its lowest (the Central Tower up to the face
+ * floor, the Far West Tower down to its base and the radar): a roof closes
+ * the top over the door, and the lowest door's girder is the base's deck. */
 static const Tower towers[] = {
-  {0, 6, 11, 31, 0, 0}, /* CENTRAL TOWER */
-  {1, 11, 9, 18, 2, 1}, /* MIDDLE SPIRE */
-  {2, 13, 1, 9, 0, 1}, /* NORTH SPIRE */
-  {3, 15, 19, 30, 1, 1}, /* SOUTH SPIRE */
-  {4, 17, 19, 31, 0, 1}, /* WEST SPIRE */
-  {5, 9, 1, 31, 0, 1}, /* EAST TOWER */
-  {41, 19, 20, 31, 0, 1}, /* FAR WEST TOWER */
+  {0, 6, 11, 30, 0, 0}, /* CENTRAL TOWER */
+  {1, 11, 11, 16, 4, 1}, /* MIDDLE SPIRE */
+  {2, 13, 5, 7, 4, 1}, /* NORTH SPIRE */
+  {3, 15, 21, 27, 3, 1}, /* SOUTH SPIRE */
+  {4, 17, 21, 29, 2, 1}, /* WEST SPIRE */
+  {5, 9, 1, 30, 0, 1}, /* EAST TOWER */
+  {41, 19, 21, 31, 1, 1}, /* FAR WEST TOWER */
 };
 enum { TOWER_COUNT = sizeof(towers) / sizeof(*towers) };
+/* Each tower's backgrounds, by bands down from its top, so that no two look
+ * alike: the Central Tower keeps the face's sky. */
+static const TowerLook tower_looks[TOWER_COUNT] = {
+  {32, "S"},      /* CENTRAL TOWER */
+  {32, "E"},      /* MIDDLE SPIRE */
+  {32, "F"},      /* NORTH SPIRE */
+  {3, "SE"},      /* SOUTH SPIRE */
+  {4, "FS"},      /* WEST SPIRE */
+  {4, "SESFSE"},  /* EAST TOWER */
+  {5, "EF"},      /* FAR WEST TOWER */
+};
 /* Exits: tower, screen row, girder metatile row, west side. */
 static const TowerExit tower_exits[] = {
   {0, 13, 7, 0},
@@ -310,3 +324,74 @@ static const struct { uint8_t stage, row; uint32_t columns; } hidden_screens[] =
   {10,  5, 0x00000010u},
 };
 enum { HIDDEN_ROWS = sizeof(hidden_screens) / sizeof(*hidden_screens) };
+
+/* Drops: pits that lead down into the room beneath them on the map instead of
+ * killing X. Each lands on a flat strip below the pit (X's middle kept to
+ * lx0..lx1), clear of spikes. No drop leads into a Maverick's room, nor past
+ * a lock to one: the Eagle Airship's, Thorn Canopy's and the Snow's high pits
+ * (over Storm Eagle's sea, Chameleon's grove and Mandrill's core) kill as
+ * before. Every room a drop lands in can be climbed out of, back up to the
+ * room the drop leaves (see climbs), so a death there never strands X.
+ * The Jungle's drops land in the Snow, a walk from the towers. */
+static const MmxMetroidDrop drops[] = {
+  {27, 416, 671, 1, 0, 30, 1452, 1491, 480, {16, 6912, 287, 543}},   /* AIRPORT TERMINAL's first shaft -> SHALLOWS */
+  {27, 1216, 1279, 1, 0, 30, 2348, 2419, 688, {16, 6912, 287, 543}}, /* AIRPORT TERMINAL's roof gap -> SHALLOWS */
+  {28, 2048, 2367, 1, 0, 30, 2908, 3219, 672, {16, 6912, 287, 543}}, /* RUNWAY, west of its tower -> SHALLOWS */
+  {28, 2528, 3199, 1, 0, 31, 3788, 3891, 624, {16, 6912, 287, 543}}, /* RUNWAY, east of its tower -> SUNKEN WRECK */
+  {33, 800, 831, 4, 0, 19, 444, 600, 640, {16, 7168, 512, 799}},     /* HIGHWAY RAMP -> SCRAP YARD's conveyor */
+  {33, 1312, 1343, 4, 0, 19, 1068, 1139, 704, {16, 7168, 512, 799}}, /* HIGHWAY RAMP -> SCRAP YARD */
+  {34, 2336, 2383, 4, 0, 19, 2092, 2291, 960, {16, 7168, 512, 799}}, /* BROKEN OVERPASS -> SCRAP YARD's foot */
+  {34, 3712, 3775, 4, 1, 20, 3468, 3731, 640, {16, 7168, 512, 799}}, /* BROKEN OVERPASS -> FURNACE LINE */
+  {34, 4000, 4063, 4, 1, 20, 3756, 3923, 736, {16, 7168, 512, 799}}, /* BROKEN OVERPASS -> FURNACE LINE */
+  {34, 4256, 4511, 4, 1, 20, 4044, 4211, 672, {16, 7168, 512, 799}}, /* BROKEN OVERPASS -> FURNACE LINE */
+  {10, 2848, 2895, 6, 1, 14, 2860, 2899, 640, {2560, 4864, 512, 512}}, /* ICE CAVERN -> CONDUIT WORKS' upper hall */
+  {10, 3008, 3231, 6, 1, 14, 2860, 3299, 960, {2816, 4864, 768, 768}}, /* ICE CAVERN -> CONDUIT WORKS' lower hall */
+  {15, 6384, 7023, 3, 0, 16, 1164, 1811, 672, {0, 7936, 512, 512}},   /* MANDRILL CORE -> QUARRY RIM */
+  {23, 1344, 1391, 8, 0, 9, 1164, 1363, 1200, {0, 2560, 1024, 1024}}, /* JUNGLE EDGE -> SNOWFIELD GATE */
+};
+enum { DROP_COUNT = sizeof(drops) / sizeof(*drops) };
+
+/* Climbs: the ways back up out of the rooms the drops land in, each to the
+ * pit's own room, arriving beside the pit. A wall X kicks up (a natural one,
+ * or a rock pillar hanging from above, clear of the floor so it blocks
+ * nothing), or a ladder up through the ceiling. X leaves once his feet pass
+ * `top`, out of the view's top, where a jump alone never reaches. The new
+ * pillars and ladders are in level_edits. */
+static const MmxMetroidClimb climbs[] = {
+  {30, 1224, 1304, 288, 5, 0, 27, 1, 384, 1696, {0, 6400, 1536, 1536}, 0},  /* SHALLOWS' pillar -> AIRPORT TERMINAL */
+  {31, 4832, 4863, 280, 5, 1, 28, 2, 3480, 672, {0, 0, 0, 0}, 0},           /* SUNKEN WRECK's mast -> RUNWAY */
+  {19, 640, 656, 528, 0, 0, 33, 1, 760, 384, {0, 6912, 256, 256}, 1},       /* SCRAP YARD's ladder -> HIGHWAY RAMP */
+  {20, 3592, 3608, 528, 0, 1, 34, 1, 3808, 400, {0, 6912, 256, 256}, 1},    /* FURNACE LINE's ladder -> BROKEN OVERPASS */
+  {14, 2856, 2872, 528, 8, 0, 10, 2, 2816, 688, {2304, 7168, 512, 512}, 1}, /* CONDUIT WORKS' ladder -> ICE CAVERN */
+  {16, 1440, 1470, 532, 6, 2, 15, 1, 6360, 976, {5120, 7680, 768, 768}, 0},           /* QUARRY RIM's shaft -> MANDRILL CORE */
+};
+enum { CLIMB_COUNT = sizeof(climbs) / sizeof(*climbs) };
+
+/* The climbs' pillars, ladders and openings, written into the stages' levels
+ * on every load: stage, x, y (metatile aligned), width and height in
+ * metatiles, the metatile (another for odd metatile rows, 0: the same), and a
+ * top row's (0: none). */
+#define EDIT(st, x, y, w, h, mt, alt, top) {(st), (x), (y), (w), (h), (mt), (alt), (top)}
+static const LevelEdit level_edits[] = {
+  /* The Shallows' pillar: the mound's rock, hanging into the view's top over
+   * its eastern shelf, 48 px over the floor. */
+  EDIT(1, 1248, 256, 1, 5, 0x028, 0x02a, 0),
+  EDIT(1, 1264, 256, 1, 5, 0x029, 0x02b, 0),
+  /* The Factory's ladders, up through the Scrap Yard's roof from the end of
+   * the conveyor its drop lands on (beside the gap down to the molten floor),
+   * and into the dark over a Furnace Line platform. */
+  EDIT(4, 624, 512, 1, 8, 0x1e5, 0, 0x1e1), EDIT(4, 640, 512, 1, 8, 0x1e6, 0, 0x1e2),
+  EDIT(4, 656, 512, 1, 8, 0x1e7, 0, 0x1e3),
+  EDIT(4, 3584, 512, 1, 8, 0x1e5, 0, 0x1e1), EDIT(4, 3600, 512, 1, 8, 0x1e6, 0, 0x1e2),
+  EDIT(4, 3616, 512, 1, 8, 0x1e7, 0, 0x1e3),
+  /* The Power Plant's, up through the upper hall's ceiling over the floor
+   * the Ice Cavern's first pit drops onto. */
+  EDIT(6, 2848, 512, 1, 8, 0x03e, 0, 0x037), EDIT(6, 2864, 512, 1, 8, 0x03f, 0, 0x038),
+  EDIT(6, 2880, 512, 1, 8, 0x040, 0, 0x039),
+  /* The Quarry Rim's: rock hanging from the ceiling to 48 px over the floor,
+   * and a gap in the ceiling east of it. */
+  EDIT(3, 1424, 544, 1, 5, 0x05e, 0, 0),
+  EDIT(3, 1440, 512, 2, 2, 0x000, 0, 0),
+};
+#undef EDIT
+enum { LEVEL_EDIT_COUNT = sizeof(level_edits) / sizeof(*level_edits) };

@@ -390,7 +390,7 @@ void mmx_host_yield(uint8_t countdown) {
 #include "snes/saveload.h"
 
 #define MMX_SAV_CHUNK_MAGIC   0x4D4D5854u  /* "MMXT" */
-#define MMX_SAV_CHUNK_VERSION 28u /* Metroidvania mode state */
+#define MMX_SAV_CHUNK_VERSION 29u /* Metroidvania mode state with the drops and climbs used */
 
 typedef struct MmxSavChunk {
   uint32_t magic, version;
@@ -435,6 +435,10 @@ static MmxBossRushAudioState g_load_rush_audio;
 static MmxBossRushVisualState g_load_rush_visual;
 static MmxMsu1State g_load_msu1;
 static MmxMetroidState g_load_metroid;
+/* The Metroidvania state's size in a chunk of this version (28 and later). */
+static size_t metroid_state_bytes(uint32_t version) {
+  return version>=29 ? sizeof(MmxMetroidState) : offsetof(MmxMetroidState, drops_used);
+}
 
 void MmxStateSaveExtra(struct SaveLoadInfo *sli) {
   MmxSavChunk c;
@@ -611,7 +615,7 @@ void MmxStateLoadExtra(struct SaveLoadInfo *sli, uint32_t version) {
         (g_load_chunk.version>=24?sizeof(g_load_armor):0)+
         (g_load_chunk.version>=26?sizeof(g_load_damage):0)+
         (g_load_chunk.version>=27?sizeof(g_load_msu1):0)+
-        (g_load_chunk.version>=28?sizeof(g_load_metroid):0);
+        (g_load_chunk.version>=28?metroid_state_bytes(g_load_chunk.version):0);
     if(remaining!=expected) g_load_chunk_ok=0;
     if(g_load_chunk_ok && extension)
       sli->func(sli,g_load_zero_extension,sizeof(g_load_zero_extension));
@@ -656,9 +660,12 @@ void MmxStateLoadExtra(struct SaveLoadInfo *sli, uint32_t version) {
     }
   }
   if(g_load_complete && g_load_chunk_ok && g_load_chunk.version>=28) {
-    if(RtlStateBytesRemaining(sli)<sizeof(g_load_metroid))g_load_chunk_ok=0;
+    if(RtlStateBytesRemaining(sli)<metroid_state_bytes(g_load_chunk.version))g_load_chunk_ok=0;
     else {
-      sli->func(sli,&g_load_metroid,sizeof(g_load_metroid));
+      sli->func(sli,&g_load_metroid,metroid_state_bytes(g_load_chunk.version));
+      /* Chunk version 28 holds a version 3 Metroidvania state: the same
+       * layout without the drops and climbs used, which load as none. */
+      if(g_load_chunk.version==28 && g_load_metroid.version==3) g_load_metroid.version=MMX_METROID_STATE_VERSION;
       if(!MmxMetroidValidState(&g_load_metroid))g_load_chunk_ok=0;
     }
   }

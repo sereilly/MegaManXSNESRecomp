@@ -170,20 +170,35 @@ static const FaceExit face_exits[] = {{6, 7, 0}, {2, 12, 11}};
 static const uint8_t boss_return[MMX_METROID_STAGES] = {255, 34, 24, 50, 66, 26, 42, 255, 8, 255, 255, 255, 255};
 /* Passages: native ground below a stage's doors that runs from one room into
  * the next. There no room's camera clamp applies: the stage's own borders
- * hold, widened left and right to the passage's edges.
+ * hold, widened left and right to at least the passage's camera borders.
  * Shot down, Launch Octopus's Cruiziler sinks through the seabed of the
  * Sunken Wreck at its east end and opens a shaft into the Utuboros den under
  * the Octopus Deep. The heart tank lies at the den's far end, and nothing
  * else leads in. A room's camera would stop at the room's edge, holding X in
  * the shaft. A seam cannot join the two either: the hole closes when the
- * stage reloads. Stage, then the rectangle in stage pixels. */
+ * stage reloads.
+ * Chill Penguin's stage runs on two floors where Frost Ridge meets the
+ * Penguin Glacier. The door between them stands on the upper one, a pillar
+ * over the rock that roofs the lower floor, and nothing climbs from the lower
+ * floor to it. The lower floor, the stage's own way on, goes east under it:
+ * over a pit, a post and a dip in the Penguin Glacier, then up a wall X kicks
+ * up onto the glacier's upper floor. Frost Ridge's camera stopped X at its
+ * edge, which was a wall he could not see.
+ * Stage, the rectangle in stage pixels (X's middle), and the left and right
+ * borders the passage widens the camera to (see widen_borders). */
 static const Passage passages[] = {
   /* The den, from the foot of the shaft's east wall. X climbs that wall to
    * the seabed (the west wall's top is a spike pit), so the shaft itself keeps
    * the Sunken Wreck's camera, which shows all of it. The wall's top is the
    * ledge before the Sunken Wreck's east door: while that door is sealed, its
-   * barrier holds X off the ledge until he shoots it from the shaft. */
-  {1, 5600, 768, 6400, 1280},
+   * barrier holds X off the ledge until he shoots it from the shaft. The den
+   * leads only back into the shaft, so the camera widens to the den itself. */
+  {1, 5600, 768, 6400, 1280, 5600, 6144},
+  /* Frost Ridge's lower floor, its last screen and the Penguin Glacier's
+   * first, under the rock (X's middle is at 704 or lower there only under
+   * it). Both ways out lead on, so the camera widens to checkpoint 1's
+   * borders, which no camera zone between changes. */
+  {8, 5376, 704, 5888, 1024, 2304, 7168},
 };
 enum { PASSAGE_COUNT = sizeof(passages) / sizeof(*passages) };
 

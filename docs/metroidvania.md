@@ -257,7 +257,8 @@ The rooms join like this (a barrier is named where one seals the door):
 - **Central Tower:** Snowfield Gate; Generator Hall (fire barrier); Smelter
   Bridge (boulder); Highway End; up to the Sky Tower.
 - **Snow Field:** Snowfield Gate → Ice Cavern → Middle Spire → Frost Ridge →
-  Penguin Glacier.
+  Penguin Glacier. Frost Ridge's lower floor also runs on east into the
+  Penguin Glacier without a door, under the door on the floor above.
 - **Central Highway:** Highway End → West Spire → Broken Overpass → Highway
   Ramp → Far West Tower.
 - **Factory:** West Spire → Furnace Line (boulder) → Scrap Yard → Far West
@@ -297,6 +298,14 @@ Factory's heart tank, Sub Tank and armor capsule. Either chain can open it:
 Rolling Shield breaks the boulder at the West Spire, and Chameleon Sting the
 laser grid at the Far West Tower. The Mammoth Foundry, Flame Mammoth's own
 room, is reached only past the boulder from the Central Tower.
+
+Where Frost Ridge meets the Penguin Glacier, Chill Penguin's stage runs on two
+floors. The door between the two rooms stands on a pillar on the upper floor,
+and the rock under it roofs the lower floor, so it can't be reached from below.
+The lower floor is the original stage's own way on: from its east end, jump
+the pit, wall-kick up the post beyond it, cross the dip and wall-kick up its
+east wall onto the Penguin Glacier's upper floor. The camera follows you past
+Frost Ridge's edge on the way.
 
 The Octopus Deep's heart tank lies in the Utuboros den under the seabed, and
 the only way in is the original stage's. At the east end of the Sunken Wreck,
@@ -418,6 +427,9 @@ nor written, and every session starts a new game.
   under the Octopus Deep, so below the seabed the camera follows X across the
   two rooms' edge instead of stopping at it. Walking back west into the shaft,
   the view jumps once to the Sunken Wreck's camera.
+- Frost Ridge's lower floor runs on into the Penguin Glacier without a door,
+  under the door the two rooms share on the floor above (see [World](#world)).
+  Below that door the camera follows X across the rooms' edge both ways.
 - Passwords play no part; the password screen is skipped.
 - As in the original game, the Escape Unit is not available in the fortress.
 
@@ -611,10 +623,16 @@ room clamp always works from the stage's own borders, not from its last
 clamped values, so camera ranges the game sets for a warp, such as the
 Mine's drop, still reach the room X lands in. A passage (`passages` in
 `mmx_metroid_world.inc`) is a rectangle of native ground that runs from one
-room into the next below their doors, such as the Utuboros den. While X is in
-one, no room clamp applies: the stage's left and right borders are widened to
-the passage's edges, and its own camera zones still act. The widened borders
-are ones the stage could have set, so leaving the passage needs no restore.
+room into the next below their doors, such as the Utuboros den and Frost
+Ridge's lower floor. While X is in one, no room clamp applies: the stage's
+left and right borders are widened to at least the passage's own camera
+borders, and its own camera zones still act. The widened borders are ones the
+stage could have set, and wide enough for every room the passage leads into,
+whose clamp then cuts them to its own edges, so leaving the passage needs no
+restore. A passage that leads on into both of its rooms takes the stage's own
+borders there (Frost Ridge's, checkpoint 1's): widened only to the passage's
+edges, they left the camera stuck at the edge in the room X walked out into.
+The den, which leads only back into its shaft, widens to the den itself.
 
 Some of the stages' own checkpoints hold the camera away from part of the
 room they stand in, where in the original game X had no reason to go back.
@@ -677,6 +695,10 @@ with `SNESRECOMP_APU_MASTER_CLOCK=1 MMX_METROIDVANIA_SAVE_DIR=.` and
   the seabed, the drop down its shaft, the walk east into the Utuboros den
   with the camera following, the heart taken, and the climb back out with a
   Storm Tornado breaking the Sunken Wreck's east barrier from the shaft
+- Frost Ridge's lower floor: from its pad's camera, the walk east under the
+  door into the Penguin Glacier and up onto its upper floor with the camera
+  following, then back west, kicking up the post and jumping the pits, into
+  Frost Ridge with its own camera again
 - taking the Maverick Radar on the Far West Tower's base, that every boss it
   marks lies on a screen of the map and that it marks only the Mavericks left,
   the map with its marks, and the tower's ladders from the base to its top door

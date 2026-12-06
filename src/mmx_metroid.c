@@ -36,7 +36,7 @@ enum {
 typedef struct Tower { uint8_t room, col, top, bottom, phase, cap; } Tower;
 typedef struct TowerExit { uint8_t tower, row, mrow, west; } TowerExit; /* mrow: the girder's metatile row */
 typedef struct FaceExit { uint8_t row, mrow, ladder; } FaceExit; /* ladder: its metatile column, 0 for none */
-typedef struct Passage { uint8_t stage; uint16_t x0, y0, x1, y1; } Passage;
+typedef struct Passage { uint8_t stage; uint16_t x0, y0, x1, y1, cam_l, cam_r; } Passage;
 /* A tower's backgrounds: bands of `rows` screens from its top, each a letter:
  * S the sky, E the green pipework, F the teal machinery; the last band runs on. */
 typedef struct TowerLook { uint8_t rows; char bands[8]; } TowerLook;
@@ -606,17 +606,19 @@ static const Passage *passage_at(unsigned stage, unsigned x, unsigned y) {
   return NULL;
 }
 /* In a passage no room's clamp applies, and the left and right borders are
- * widened to reach its edges: the room X came from cut them at its own edge,
- * and the stage would not set them again before X walked into the next room.
- * Widening leaves the stage's own borders where they already reach, so its
- * camera zones still act, and leaves nothing behind for the next room's clamp
- * to mistake: what X walks out with are borders the stage could have set. */
+ * widened to at least the passage's own (cam_l, cam_r): the room X came from
+ * cut them at its own edge, and the stage would not set them again before X
+ * walked into the next room. Widening leaves the stage's own borders where
+ * they already reach, so its camera zones still act. What X walks out with
+ * must be borders the stage could have set, and wide enough for the room he
+ * walks into, whose clamp then cuts them to its own edges: a passage that
+ * leads into both of its rooms widens to the stage's own borders there. That
+ * needs nothing but the borders in RAM, so it holds across snapshots. */
 static void widen_borders(uint8_t *r, const Passage *p) {
-  unsigned lmax = p->x1 - 256u;
   for (unsigned set_ = 0; set_ < 2; ++set_) {
     unsigned l = border_addr[set_ * 4], rt = border_addr[set_ * 4 + 1];
-    if (word(r, l) > p->x0) put(r, l, p->x0);
-    if (word(r, rt) < lmax) put(r, rt, lmax);
+    if (word(r, l) > p->cam_l) put(r, l, p->cam_l);
+    if (word(r, rt) < p->cam_r) put(r, rt, p->cam_r);
   }
 }
 static void track_borders(uint8_t *r, unsigned x, unsigned y) {

@@ -3,7 +3,8 @@
  * the Mine's drop between two of its rooms, pits that drop into the rooms
  * beneath them and the ladders and walls that climb back, the towers'
  * enemies, the Cruiziler's shaft from the
- * Sunken Wreck down into the den under the Octopus Deep, sealed barriers,
+ * Sunken Wreck down into the den under the Octopus Deep, Frost Ridge's lower
+ * floor on under its door into the Penguin Glacier, sealed barriers,
  * arrivals inside a zone line's stretch (Storm Eagle's hovering platforms),
  * the Maverick Radar and the Item Radar, the map from play and from the pause
  * menu, snapshots, saves,
@@ -114,6 +115,12 @@ static uint16_t mt_west_kick(int t) {
   return (uint16_t)(SNES_PAD_LEFT | (mv_word(0xbad) > 3890 && t % 16 < 6 ? SNES_PAD_B : 0));
 }
 static uint16_t mt_east_kick(int t) { return (uint16_t)(SNES_PAD_RIGHT | (t % 16 < 6 ? SNES_PAD_B : 0)); }
+/* mt_frame_safe, noting whether X died (a pit, or out of the view's bottom):
+ * the level leaves play ($D3 4) or his HP is gone. */
+static void mt_frame_watch(uint16_t pad, bool *died) {
+  mt_frame_safe(pad);
+  if (g_ram[0xd3] != 4 || !(g_ram[0xbcf] & 0x7f)) *died = true;
+}
 /* Remove every enemy, as an arrival removes those on its spot ($0E68 slots,
  * +0 active); the spawner brings each back when the camera next passes its
  * place. For walks an enemy would hold up: the Sunken Wreck's puffer fish
@@ -1091,6 +1098,65 @@ static void metroid_runtime_checks(void) {
               mv_word(0x1e4d) <= MmxMetroidRoomAt(31)->x1 - 256u,
           "a Storm Tornado from the shaft breaks the door's barrier, and X climbs the east wall back to the seabed");
     g_ram[0xbd8] &= (uint8_t)~0x80;
+    mt_teleport(MT_HOME_SEAM * 2);
+  }
+
+  /* Frost Ridge's lower floor runs on east under the door to the Penguin
+   * Glacier, which stands on the floor above it. From the pad X walks to the
+   * lower floor's east end, jumps the pit, and kicks up the post and the
+   * dip's east wall onto the glacier's upper floor, the camera following him
+   * past Frost Ridge's edge, where it used to stop him. Back west from the
+   * glacier, Frost Ridge's camera reaches west again: it is not left at the
+   * passage's edge. X is kept invulnerable. */
+  {
+    unsigned frost = MMX_METROID_NONE;
+    for (unsigned i = 0; i < MmxMetroidWaypointCount(); ++i) if (MmxMetroidWaypointAt(i)->room == 11) frost = i;
+    MmxMetroidState saved = mt_state();
+    bool there = frost < MmxMetroidWaypointCount();
+    if (there) {
+      MmxMetroidState m = saved; m.waypoints |= (uint16_t)(1u << frost); m.warp_menu = (uint8_t)(frost + 1);
+      MmxMetroidSetState(&m);
+      frame(SNES_PAD_A);
+      there = mt_wait(1500) && g_ram[0x1f7a] == 8 && mt_state().room == 11;
+    }
+    const unsigned edge = MmxMetroidRoomAt(11)->x1;
+    check(there && mv_word(0x1e60) == edge - 256u, "warped to Frost Ridge's pad, its camera stops at the room's edge");
+    g_ram[0xbd8] |= 0x80;
+    mt_place(5540, 928);
+    /* The Armor Soldier there, its Ride Armor (which X would board, and could
+     * not kick up walls in) and the Tombots. */
+    mt_clear_enemies(); g_ram[0xe18] = 0;
+    for (int t = 0; t < 200 && mv_word(0xbad) < 5672; ++t) mt_frame_safe(SNES_PAD_RIGHT);
+    for (int t = 0; t < 30; ++t) mt_frame_safe(SNES_PAD_RIGHT | SNES_PAD_B);
+    for (int t = 0; t < 900 && !(mv_word(0xbad) >= 6000 && mv_word(0xbb0) + 17 <= 680); ++t) mt_frame_safe(mt_east_kick(t));
+    mt_idle(20);
+    mv_status("glacier");
+    mv_bmp("mt-frost-passage.bmp");
+    unsigned px = mv_word(0xbad), cx = mv_word(0x1e4d);
+    check(mt_playing() && px >= 6000 && mv_word(0xbb0) + 17 <= 680 && mt_state().room == 12 && px > cx + 8 && px < cx + 248,
+          "from Frost Ridge's lower floor X goes on under its door onto the Penguin Glacier, the camera following");
+    /* Back west the way X came: off the upper floor's west edge into the dip
+     * (the stage's camera zone there lowers the view again), kicking up the
+     * post (x 5792..5823) and walking off it, then over the pit and two more
+     * into Frost Ridge's last screens, jumping from the ground. */
+    bool died = false;
+    for (int t = 0; t < 900 && !died && mv_word(0xbad) > 5823; ++t)
+      mt_frame_watch((uint16_t)(SNES_PAD_LEFT | (t % 16 < 6 ? SNES_PAD_B : 0)), &died);
+    const unsigned jumps[3] = {5738, 5512, 5380};
+    for (unsigned j = 0; j < 3 && !died; ++j) {
+      for (int t = 0; t < 200 && !died && (mv_word(0xbad) > jumps[j] || g_ram[0xbaa] != 0x04); ++t)
+        mt_frame_watch(SNES_PAD_LEFT, &died);
+      for (int t = 0; t < 30; ++t) mt_frame_watch(SNES_PAD_LEFT | SNES_PAD_B, &died);
+    }
+    for (int t = 0; t < 40; ++t) mt_frame_watch(SNES_PAD_LEFT, &died);
+    mt_idle(20);
+    mv_status("ridge");
+    px = mv_word(0xbad); cx = mv_word(0x1e4d);
+    check(!died && mt_playing() && px < 5300 && px > 5216 && mt_state().room == 11 && mv_word(0x1e5e) == MmxMetroidRoomAt(11)->x0 &&
+              mv_word(0x1e60) == edge - 256u && px > cx + 8,
+          "walking back west, X is in Frost Ridge again, with its own camera");
+    g_ram[0xbd8] &= (uint8_t)~0x80;
+    MmxMetroidState back = mt_state(); back.waypoints = saved.waypoints; MmxMetroidSetState(&back);
     mt_teleport(MT_HOME_SEAM * 2);
   }
 

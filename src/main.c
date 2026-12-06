@@ -29,6 +29,7 @@
 #include "desktop/sdl_compat.h"
 #include "mmx_boss_rush.h"
 #include "mmx_boss_rush_audio.h"
+#include "mmx_metroid.h"
 #include "netplay/snes_netplay.h"
 #include "host_paths.h"
 #include "execution_mode.h"
@@ -73,7 +74,7 @@ static void MmxPrepareFrame(int dw, int dh, int *w, int *h) {
   /* A room has one logical field. Window size and each peer's offline pixel
    * preference cannot widen it. The offline setting is never overwritten. */
   SnesDisplayAspect aspect = SnesDisplayAspect_Clamp(MmxNetplayActive() ? 0 : g_config.display_aspect);
-  g_mmx_custom_renderer = !MMX_VARIANT_JP && (split || g_config.widescreen || MmxZeroEnabled() || MmxWeaponsEnabled() || MmxArmorEnabled() || MmxKncBugfixActive(0) || MmxKncBugfixActive(1) || MmxBossRushActive() || MmxBossRushGetState().menu || MmxRendererNeedsStormSkyRepair(g_ram));
+  g_mmx_custom_renderer = !MMX_VARIANT_JP && (split || g_config.widescreen || MmxZeroEnabled() || MmxWeaponsEnabled() || MmxArmorEnabled() || MmxKncBugfixActive(0) || MmxKncBugfixActive(1) || MmxBossRushActive() || MmxBossRushGetState().menu || MmxMetroidActive() || MmxRendererNeedsStormSkyRepair(g_ram));
   g_mmx_custom_view = MmxRendererViewport(g_mmx_custom_aspect, dw, dh,
       aspect);
   if (!g_config.widescreen) {
@@ -124,6 +125,9 @@ static void MmxBeforeFrame(void) {
     MmxWeaponsCollisionRom(g_snes->cart->rom, g_snes->cart->romSize);
     MmxCoopHostFrame();
     MmxBossRushHostFrame();
+    MmxMetroidSetRom(g_snes->cart->rom, g_snes->cart->romSize);
+    MmxRendererOverlay = MmxMetroidDraw;
+    MmxMetroidHostFrame();
   }
   MmxRendererHoldFrame(MmxCoopTransitionActive());
   if (g_mmx_custom_renderer) MmxRendererLatchSprites();

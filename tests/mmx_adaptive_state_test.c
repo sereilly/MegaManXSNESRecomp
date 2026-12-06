@@ -58,6 +58,8 @@ static void zero_capture(const char *base, const char *suffix) {
 #include "mmx_netplay_test.inc"
 #include "mmx_zero_modern_test.inc"
 #include "mmx_graphics_pacing_test.inc"
+#include "mmx_metroid_explore_test.inc"
+#include "mmx_metroid_runtime_test.inc"
 #include "mmx_hitbox_overlay_test.inc"
 #include "mmx_zero_saber_perf_test.inc"
 #include "mmx_saber_lock_test.inc"
@@ -2071,6 +2073,11 @@ int main(int argc, char **argv) {
   if (getenv("MMX_DAMAGE_TEST")) { damage_runtime_checks(argv[1]); return 0; }
   if (getenv("MMX_WEAKNESS_TEST")) {
     weapon_weakness_checks();
+    return 0;
+  }
+  if (getenv("MMX_METROID_EXPLORE")) { metroid_explore_checks(); return 0; }
+  if (getenv("MMX_METROID_TEST")) {
+    if (!strcmp(getenv("MMX_METROID_TEST"), "continue")) metroid_continue_checks(); else metroid_runtime_checks();
     return 0;
   }
   MkDir("saves");

@@ -152,6 +152,9 @@ void MmxRendererHardwareVramChanged(void);
 void MmxRendererEndHardwareRaster(void);
 bool MmxRendererEndFrame(const uint32_t stock[256 * 224]);
 bool MmxRendererDraw(uint32_t *output, MmxRenderView view, bool anchor_hud);
+/* Optional mode overlay, drawn last over the composed field. `ram` is the
+ * latched RAM of the frame being drawn; `stage` is false in menus. */
+extern void (*MmxRendererOverlay)(uint32_t *out, int width, int extra, const uint8_t *ram, bool stage);
 /* Render both seats from the same immutable frame and publish the pair only
  * after both succeed. The caller duplicates its canonical fallback on failure. */
 bool MmxRendererDrawLocalPair(uint8_t *output, size_t pitch, MmxRenderView view, bool anchor_hud);

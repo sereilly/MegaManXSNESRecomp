@@ -12,6 +12,7 @@
 #include "mmx_coop_view.h"
 #include "mmx_boss_rush.h"
 #include "mmx_boss_rush_audio.h"
+#include "mmx_metroid.h"
 #include "variables.h"
 #include "common_cpu_infra.h"
 #include "snes/snes.h"
@@ -389,7 +390,7 @@ void mmx_host_yield(uint8_t countdown) {
 #include "snes/saveload.h"
 
 #define MMX_SAV_CHUNK_MAGIC   0x4D4D5854u  /* "MMXT" */
-#define MMX_SAV_CHUNK_VERSION 27u /* local MSU playback bookmark */
+#define MMX_SAV_CHUNK_VERSION 28u /* Metroidvania mode state */
 
 typedef struct MmxSavChunk {
   uint32_t magic, version;
@@ -433,6 +434,7 @@ static MmxBossRushState g_load_rush;
 static MmxBossRushAudioState g_load_rush_audio;
 static MmxBossRushVisualState g_load_rush_visual;
 static MmxMsu1State g_load_msu1;
+static MmxMetroidState g_load_metroid;
 
 void MmxStateSaveExtra(struct SaveLoadInfo *sli) {
   MmxSavChunk c;
@@ -497,6 +499,8 @@ void MmxStateSaveExtra(struct SaveLoadInfo *sli) {
   sli->func(sli,&damage,sizeof(damage));
   MmxMsu1State msu1=MmxMsu1GetState();
   sli->func(sli,&msu1,sizeof(msu1));
+  MmxMetroidState metroid=MmxMetroidGetState();
+  sli->func(sli,&metroid,sizeof(metroid));
 }
 
 void MmxStateLoadExtra(struct SaveLoadInfo *sli, uint32_t version) {
@@ -511,6 +515,7 @@ void MmxStateLoadExtra(struct SaveLoadInfo *sli, uint32_t version) {
   memset(&g_load_armor,0,sizeof(g_load_armor));
   memset(&g_load_damage,0,sizeof(g_load_damage));
   memset(&g_load_msu1,0,sizeof(g_load_msu1));
+  memset(&g_load_metroid,0,sizeof(g_load_metroid));
   memset(&g_load_views,0,sizeof(g_load_views));
   memset(&g_load_view_bounds,0,sizeof(g_load_view_bounds));
   memset(g_load_zero_extension,0,sizeof(g_load_zero_extension));
@@ -605,7 +610,8 @@ void MmxStateLoadExtra(struct SaveLoadInfo *sli, uint32_t version) {
         (g_load_chunk.version>=22?sizeof(g_load_view_bounds):0)+
         (g_load_chunk.version>=24?sizeof(g_load_armor):0)+
         (g_load_chunk.version>=26?sizeof(g_load_damage):0)+
-        (g_load_chunk.version>=27?sizeof(g_load_msu1):0);
+        (g_load_chunk.version>=27?sizeof(g_load_msu1):0)+
+        (g_load_chunk.version>=28?sizeof(g_load_metroid):0);
     if(remaining!=expected) g_load_chunk_ok=0;
     if(g_load_chunk_ok && extension)
       sli->func(sli,g_load_zero_extension,sizeof(g_load_zero_extension));
@@ -649,6 +655,13 @@ void MmxStateLoadExtra(struct SaveLoadInfo *sli, uint32_t version) {
       if(!MmxMsu1ValidState(&g_load_msu1))g_load_chunk_ok=0;
     }
   }
+  if(g_load_complete && g_load_chunk_ok && g_load_chunk.version>=28) {
+    if(RtlStateBytesRemaining(sli)<sizeof(g_load_metroid))g_load_chunk_ok=0;
+    else {
+      sli->func(sli,&g_load_metroid,sizeof(g_load_metroid));
+      if(!MmxMetroidValidState(&g_load_metroid))g_load_chunk_ok=0;
+    }
+  }
   if (!g_load_chunk_ok)
     fprintf(stderr, "[mmx_state] load: bad game chunk (magic=%08x ver=%u)\n",
             g_load_chunk.magic, g_load_chunk.version);
@@ -667,6 +680,7 @@ void MmxOnStateLoaded(uint32_t version) {
   if(!RtlIsRollbackLoad()) MmxBossRushAudioLoaded();
   if(g_load_chunk_ok && g_load_complete && g_load_chunk.version>=27)
     MmxMsu1StateLoaded(&g_load_msu1);
+  MmxMetroidSetState(g_load_chunk_ok && g_load_complete && g_load_chunk.version>=28 ? &g_load_metroid : NULL);
   MmxKncBugfixSetState(g_load_knc_bugfix);
   s_ws_recover_armor = g_mmx_custom_renderer && MmxWidePolicy_PrematureRideArmor(g_ram);
   if (g_mmx_custom_renderer && !g_load_native_streakers) {
@@ -970,6 +984,7 @@ void MmxDrawPpuFrame(void) {
 void RunOneFrameOfGame(void) {
   MmxDamageFrame(g_ram);
   RtlSetPadState(0,MmxBossRushFilterInput(RtlGetPadState(0)));
+  RtlSetPadState(0,MmxMetroidFilterInput(RtlGetPadState(0)));
   s_graphics_frame_start = g_cpu.master_cycles;
   s_graphics_frame_active = g_did_reset;
   MmxRegisterNativeSchedulerHooks();
@@ -1048,6 +1063,7 @@ void RunOneFrameOfGame(void) {
   }
   MmxBossRushFrame(g_ram,RtlGetPadState(0));
   if(MmxBossRushGetState().mode==MMX_RUSH_FINISHED) return;
+  if(MmxMetroidFrame(g_ram)) return; /* map or continue prompt: guest frozen */
   MmxKncBugfixTick(g_ram,RtlGetPadState(0),RtlGetPadState(1));
   if (MmxCoopEnabled()) MmxCoopPoll(RtlGetPadState(0), RtlGetPadState(1));
   else if (MmxZeroSwapTick(g_ram)) return;
@@ -1087,6 +1103,7 @@ void RunOneFrameOfGame(void) {
   MmxCoopSyncPriority(g_ram);
   MmxCoopCapture(g_ram);
   MmxBossRushAfterFrame(g_ram);
+  MmxMetroidAfterFrame(g_ram);
   /* Out of play (death, level setup, arrival) the widened spawn cursor is
    * stale; drop it even when no scan runs before play resumes. */
   if (!MmxWidePolicy_WideSpawnCursorPersists(g_ram))
@@ -2016,6 +2033,7 @@ void MmxOnHardwareReset(void) {
   MmxArmorResetState();
   MmxBossRushReset();MmxBossRushAudioReset();
   MmxCoopReset();
+  MmxMetroidClearSession();
   for (int i = 0; i < MMX_NSLOTS; i++) {
     if (g_slot_fiber[i] != NULL) {
       DeleteFiber(g_slot_fiber[i]);

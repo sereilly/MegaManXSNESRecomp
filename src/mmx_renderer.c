@@ -2345,6 +2345,7 @@ static bool raster_scene_owned(void) {
 #include "mmx_row_plan.inc"
 #endif
 
+void (*MmxRendererOverlay)(uint32_t *out, int width, int extra, const uint8_t *ram, bool stage);
 bool MmxRendererDraw(uint32_t *out, MmxRenderView view, bool hud) {
   if (!out || !frame.valid || view.width < 256 || view.width > MMX_RENDER_MAX_WIDTH ||
       view.extra != (view.width - 256) / 2 || (view.width & 1)) return false;
@@ -3019,6 +3020,7 @@ bool MmxRendererDraw(uint32_t *out, MmxRenderView view, bool hud) {
     }
     MmxBossRushDraw(out,view.width,view.extra,&draw_rush);
   }
+  if(MmxRendererOverlay) MmxRendererOverlay(out,view.width,view.extra,frame.ram,stage);
   if(rush_hud && frame_rush.mode==MMX_RUSH_PLAYING) {
     char count[32];snprintf(count,sizeof(count),"DEFEATED %u",frame_rush.defeated);
     rush_native_text(out,view,view.width/2-(int)strlen(count)*4,208,count,7);

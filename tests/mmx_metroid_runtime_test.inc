@@ -1,0 +1,786 @@
+/* ROM-backed checks for Metroidvania mode: a new game in the Central Tower,
+ * every seam of the room labyrinth crossed both ways, climbing the towers,
+ * the Mine's drop between two of its rooms, sealed barriers, the Maverick
+ * Radar, the map from play and from the pause menu, snapshots, saves, deaths
+ * in a tower and in a room, and the boss return. */
+#include "mmx_metroid.h"
+static MmxMetroidState mt_state(void) { return MmxMetroidGetState(); }
+static bool mt_playing(void) {
+  return g_ram[0xd1] == 2 && g_ram[0xd2] == 4 && g_ram[0xd3] == 4 && g_ram[0xba9] == 2 &&
+      mt_state().pending == MMX_METROID_IDLE;
+}
+static bool mt_wait(unsigned limit) {
+  for (unsigned t = 0; t < limit; ++t) { frame(0); if (mt_playing()) return true; }
+  return false;
+}
+static void mt_idle(int n) { for (int t = 0; t < n; ++t) frame(0); }
+static bool mt_near(unsigned a, unsigned want, unsigned slack) { return abs((int)mv_word(a) - (int)want) <= (int)slack; }
+/* Stand X on a floor and let the camera catch up. */
+static void mt_place(unsigned x, unsigned floor) {
+  put16(0xbad, x); put16(0xbb0, floor - 17);
+  unsigned still = 0, last = 0;
+  for (int t = 0; t < 600 && still < 6; ++t) {
+    frame(0);
+    unsigned cam = mv_word(0x1e4d) << 16 | mv_word(0x1e50);
+    still = cam == last ? still + 1 : 0; last = cam;
+  }
+}
+static bool mt_save_file(char *path, size_t n) {
+  const char *dir = getenv("MMX_METROIDVANIA_SAVE_DIR");
+  snprintf(path, n, "%s/mmx-metroidvania.sav", dir ? dir : ".");
+  FILE *f = fopen(path, "rb"); if (!f) return false; fclose(f); return true;
+}
+/* Walk toward a seam until it is crossed, then wait for the next region.
+ * The arrival is a step inside the other side, facing the way X walked. */
+/* X stands at a door's floor line, or a little below it where the floor
+ * slopes away from the door. */
+static bool mt_floor_near(unsigned y) {
+  unsigned py = mv_word(0xbb0);
+  return py + 2 >= y && py <= y + 20;
+}
+static bool mt_cross(int dir, unsigned stage, unsigned x, unsigned y, const char *bmp) {
+  uint16_t pad = dir > 0 ? SNES_PAD_RIGHT : SNES_PAD_LEFT;
+  for (int t = 0; t < 600 && mt_state().pending == MMX_METROID_IDLE; ++t) frame(pad);
+  if (mt_state().pending == MMX_METROID_IDLE) { mv_status("  no crossing"); return false; }
+  unsigned frames = 0;
+  for (; frames < 1500 && !mt_playing(); ++frames) {
+    frame(0);
+    if (bmp && frames == 3) { char p[96]; snprintf(p, sizeof p, "%s-mid.bmp", bmp); mv_bmp(p); }
+  }
+  bool facing = dir > 0 ? (g_ram[0xbb9] & 0x40) != 0 : (g_ram[0xbb9] & 0x40) == 0;
+  printf("  crossing took %u frames\n", frames);
+  mt_idle(12);
+  mv_status("  crossed");
+  if (bmp) { char p[96]; snprintf(p, sizeof p, "%s.bmp", bmp); mv_bmp(p); }
+  return mt_playing() && g_ram[0x1f7a] == stage && mt_near(0xbad, x, 2) && mt_floor_near(y) && facing;
+}
+static void mt_walk_to(int x) {
+  for (int t = 0; t < 600; ++t) {
+    int px = (int)mv_word(0xbad);
+    if (abs(px - x) <= 2) break;
+    frame(px < x ? SNES_PAD_RIGHT : SNES_PAD_LEFT);
+  }
+  mt_idle(4);
+}
+/* The loaded stage's metatile at a level position. */
+static unsigned mt_tile(unsigned x, unsigned y) {
+  unsigned screen = g_ram[0xe800 + (y >> 8) * 32 + (x >> 8)];
+  unsigned a = 0x2000 + screen * 512 + (((y >> 4) & 15) * 16 + ((x >> 4) & 15)) * 2;
+  return g_ram[a] | g_ram[a + 1] << 8;
+}
+/* A door's opening in the loaded stage: the space above its floor, over the
+ * two metatile columns inside the seam line, up to the first solid metatile
+ * (collision class $30 and up, from $86:8EE0 + stage*3; water and ladders
+ * are lower), at most 128. -1 without a ROM. */
+static int mt_opening(const MmxMetroidSide *d) {
+  size_t n = 0;
+  const uint8_t *rom = MmxMetroidRom(&n);
+  size_t dir = 0x30ee0 + d->stage * 3u;
+  if (!rom || dir + 3 > n) return -1;
+  uint32_t table = rom[dir] | rom[dir + 1] << 8 | (uint32_t)rom[dir + 2] << 16;
+  size_t classes = ((table >> 16) & 0x7f) * 0x8000u + (table & 0x7fff);
+  int h = 128;
+  for (int k = 0; k < 2; ++k) {
+    unsigned x = d->dir > 0 ? d->x - 8u - 16u * k : d->x + 8u + 16u * k;
+    for (int up = 16; up <= h; up += 16) {
+      size_t at = classes + mt_tile(x, (unsigned)((int)d->floor - up + 8));
+      if (at < n && (rom[at] & 63) >= 0x30) { h = up - 16; break; }
+    }
+  }
+  return h;
+}
+/* Climb a tower by its ladders, as a player would: from the girder X stands
+ * on, walk to a ladder that comes down onto it and climb, until X stands on
+ * the floor at `floor` or higher. */
+static bool mt_climb(unsigned floor) {
+  unsigned column = mv_word(0xbad) & ~255u;
+  for (int step = 0; step < 80; ++step) {
+    unsigned feet = mv_word(0xbb0) + 17;
+    if (feet <= floor) return feet == floor;
+    int best = -1, px = (int)mv_word(0xbad);
+    for (int col = 1; col < 15; ++col) {
+      int x = (int)column + col * 16 + 8;
+      if (mt_tile((unsigned)x, feet - 16) == 0x0a4 && (best < 0 || abs(x - px) < abs(best - px))) best = x;
+    }
+    if (best < 0) { mv_status("  no ladder"); return false; }
+    mt_walk_to(best);
+    unsigned still = 0, last = feet;
+    for (int t = 0; t < 600 && still < 10; ++t) {
+      frame(SNES_PAD_UP);
+      unsigned now = mv_word(0xbb0) + 17;
+      still = now == last && now < feet && !g_ram[0xbaa] ? still + 1 : 0;
+      last = now;
+    }
+    if (mv_word(0xbb0) + 17 >= feet) { mv_status("  climb stalled"); return false; }
+    printf("  climbed at x=%d from %u to %u%c", best, feet, mv_word(0xbb0) + 17, 10);
+  }
+  return false;
+}
+static const MmxMetroidSide *mt_side(unsigned seam, unsigned side) { return &MmxMetroidSeamAt(seam)->side[side]; }
+static unsigned mt_arrive_x(const MmxMetroidSide *d) { return (unsigned)((int)d->x - d->dir * 24); }
+/* The seam joining two rooms, by name: side 0 in room `a`. */
+static unsigned mt_find_seam(const char *a, const char *b) {
+  for (unsigned k = 0; k < MmxMetroidSeamCount(); ++k)
+    if (!strcmp(MmxMetroidRoomAt(mt_side(k, 0)->room)->name, a) && !strcmp(MmxMetroidRoomAt(mt_side(k, 1)->room)->name, b))
+      return k;
+  fprintf(stderr, "no seam %s / %s%c", a, b, 10);
+  exit(1);
+}
+/* The fortress seam, sealed until all eight Mavericks are down. */
+static unsigned mt_sigma_seam(void) {
+  for (unsigned k = 0; k < MmxMetroidSeamCount(); ++k)
+    if (MmxMetroidSeamAt(k)->lock == MMX_METROID_LOCK_ALL) return k;
+  fprintf(stderr, "no fortress seam%c", 10);
+  exit(1);
+}
+#define MT_HOME_SEAM mt_find_seam("CENTRAL TOWER", "SNOWFIELD GATE")
+#define MT_FAR_WEST_HIGH_SEAM mt_find_seam("HIGHWAY RAMP", "FAR WEST TOWER")
+#define MT_FAR_WEST_LOW_SEAM mt_find_seam("SCRAP YARD", "FAR WEST TOWER")
+#define MT_PLANT_SEAM mt_find_seam("CENTRAL TOWER", "GENERATOR HALL")
+#define MT_BOULDER_SEAM mt_find_seam("CENTRAL TOWER", "SMELTER BRIDGE")
+#define MT_PENGUIN_SEAM mt_find_seam("FROST RIDGE", "PENGUIN GLACIER")
+#define MT_EAST_LOW_SEAM mt_find_seam("EAST TOWER", "MINECART RUN")
+#define MT_EAST_HIGH_SEAM mt_find_seam("EAST TOWER", "THORN CANOPY")
+/* Cross seam `seam` from `side` and check the arrival on the other side. */
+static bool mt_seam(unsigned seam, unsigned side, const char *bmp) {
+  const MmxMetroidSide *from = mt_side(seam, side), *to = mt_side(seam, side ^ 1);
+  return mt_cross(from->dir, to->stage, mt_arrive_x(to), to->floor - 17u, bmp);
+}
+/* Arrive through side `index` (seam*2+side) as if from its partner. */
+static bool mt_teleport(unsigned index) {
+  MmxMetroidState a = mt_state();
+  a.pending = MMX_METROID_REQUESTED; a.cross_side = (uint8_t)index; MmxMetroidSetState(&a);
+  for (int t = 0; t < 120 && mt_state().pending == MMX_METROID_REQUESTED; ++t) frame(0);
+  bool ok = mt_wait(1500);
+  mt_idle(12);
+  return ok;
+}
+/* After an arrival at a side: X stands at the door inside its room, the
+ * camera shows him and, in a native room, stays inside the room. */
+static bool mt_door_ok(unsigned index, char *why, size_t n) {
+  const MmxMetroidSide *d = mt_side(index / 2, index & 1);
+  const MmxMetroidRoom *m = MmxMetroidRoomAt(d->room);
+  unsigned px = mv_word(0xbad), py = mv_word(0xbb0), cx = mv_word(0x1e4d), cy = mv_word(0x1e50);
+  if (!mt_playing() || g_ram[0x1f7a] != d->stage) { snprintf(why, n, "not playing in stage %u", d->stage); return false; }
+  if (!mt_near(0xbad, mt_arrive_x(d), 2) || !mt_floor_near(d->floor - 17u)) {
+    snprintf(why, n, "X at (%u,%u), not (%u,%u)", px, py, mt_arrive_x(d), d->floor - 17u); return false;
+  }
+  if (mt_state().room != d->room) { snprintf(why, n, "room %u, not %u", mt_state().room, d->room); return false; }
+  if (px < cx + 8 || px > cx + 248 || py < cy + 16 || py > cy + 216) {
+    snprintf(why, n, "X (%u,%u) off the camera (%u,%u)", px, py, cx, cy); return false;
+  }
+  if (m->kind == MMX_METROID_ROOM_NATIVE && (cx < m->x0 || cx + 256 > m->x1 || cy < m->y0 || cy + 224 > m->y1)) {
+    snprintf(why, n, "camera (%u,%u) outside the room", cx, cy); return false;
+  }
+  return true;
+}
+static void mt_run_script(const char *sp, const char *prefix, unsigned every) {
+  unsigned t = 0, left = 0; uint16_t cur = 0;
+  while (sp && *sp) {
+    cur = 0;
+    while (*sp && !(*sp >= '0' && *sp <= '9')) {
+      switch (*sp) { case 'R': cur |= SNES_PAD_RIGHT; break; case 'L': cur |= SNES_PAD_LEFT; break;
+        case 'U': cur |= SNES_PAD_UP; break; case 'D': cur |= SNES_PAD_DOWN; break; case 'J': cur |= SNES_PAD_B; break;
+        case 'S': cur |= SNES_PAD_Y; break; case 'A': cur |= SNES_PAD_A; break; case 'T': cur |= SNES_PAD_START; break;
+        case 'E': cur |= SNES_PAD_SELECT; break; case 'Q': cur |= SNES_PAD_L; break; case 'W': cur |= SNES_PAD_R; break;
+        default: break; }
+      ++sp;
+    }
+    left = (unsigned)strtoul(sp, (char **)&sp, 10);
+    if (*sp == ',') ++sp;
+    for (; left; --left, ++t) {
+      frame(cur);
+      if (t % every == 0) {
+        char p[96]; snprintf(p, sizeof p, "%s-%05u.bmp", prefix, t); mv_bmp(p);
+        printf("  t=%u in=%04x stage=%u d3=%02x p=(%u,%u) cam=(%u,%u) act=%02x/%02x pend=%u near=%u\n", t, cur, g_ram[0x1f7a],
+            g_ram[0xd3], mv_word(0xbad), mv_word(0xbb0), mv_word(0x1e4d), mv_word(0x1e50), g_ram[0xbaa], g_ram[0xbab],
+            mt_state().pending, mt_state().near_seam);
+      }
+    }
+  }
+}
+static bool mt_start(void) {
+  for (unsigned i = 0; i < 40 && !mt_playing(); ++i) {
+    frame(SNES_PAD_START); for (int k = 0; k < 89 && !mt_playing(); ++k) frame(0);
+  }
+  return mt_playing();
+}
+static void mt_kill(void) {
+  /* The native fatal hit ($84:9F69): HP 0, X's death state $0C. */
+  g_ram[0xbcf] = 0x80; g_ram[0xbaa] = 0x0c; g_ram[0xc12] = 0x0c; g_ram[0xbab] = 0;
+}
+/* Arrive anywhere in a stage, as a seam would, from a nearby checkpoint
+ * (whose camera zone the load starts from). Facing 1 is right, 2 left. */
+static bool mt_arrive_at(unsigned stage, unsigned cp, unsigned x, unsigned floor, unsigned facing) {
+  MmxMetroidState a = mt_state(); a.pending = MMX_METROID_REQUESTED; a.cross_side = 1; MmxMetroidSetState(&a);
+  for (int t = 0; t < 60 && mt_state().pending != MMX_METROID_LOADING; ++t) frame(0);
+  a = mt_state(); a.target_stage = (uint8_t)stage; a.target_cp = (uint8_t)cp; a.arrive_x = (uint16_t)x;
+  a.arrive_y = (uint16_t)(floor - 17); a.arrive_facing = (uint8_t)facing; MmxMetroidSetState(&a);
+  g_ram[0x1f7a] = (uint8_t)stage; g_ram[0x1f81] = (uint8_t)cp;
+  return mt_wait(1500);
+}
+
+/* Second boot with the first run's save beside it: the continue prompt. */
+static void metroid_continue_checks(void) {
+  char path[512];
+  check(mt_save_file(path, sizeof(path)), "a save from the previous run exists");
+  /* MT_SAVE_V3=1: first rewrite the save as version 3, the layout before
+   * waypoints (no waypoint word; its checksum where the word begins). */
+  bool v3 = getenv("MT_SAVE_V3") != NULL;
+  if (v3) {
+    uint8_t image[1728] = {0};
+    FILE *f = fopen(path, "rb"); size_t got = f ? fread(image, 1, sizeof(image), f) : 0; if (f) fclose(f);
+    check(got == sizeof(image) && image[8] == 4, "the previous run wrote a version 4 save");
+    image[8] = 3;
+    uint32_t h = 2166136261u;
+    for (unsigned i = 0; i < 1720; ++i) h = (h ^ image[i]) * 16777619u;
+    memcpy(image + 1720, &h, 4);
+    f = fopen(path, "wb"); if (f) { fwrite(image, 1, 1724, f); fclose(f); }
+  }
+  MmxMetroidSetEnabled(true); MmxMetroidConfigure(MMX_METROID_MAP_SELECT, false);
+  bool prompt = false;
+  for (unsigned i = 0; i < 40 && !prompt; ++i) {
+    frame(SNES_PAD_START);
+    for (int k = 0; k < 89 && !prompt; ++k) { frame(0); prompt = mt_state().phase == MMX_METROID_CHOOSING; }
+  }
+  check(prompt, "GAME START with a save offers to continue");
+  mt_idle(10);
+  check(mt_state().phase == MMX_METROID_CHOOSING && g_ram[0xd2] == 0, "the guest waits on the prompt");
+  mv_bmp("mt-prompt.bmp");
+  frame(SNES_PAD_START); frame(0);
+  check(mt_wait(1500), "CONTINUE resumes play");
+  mt_idle(20);
+  mv_status("continued");
+  if (getenv("MT_CONT_MAP")) {
+    /* Probe: the continued save's map, zoomed in and out. */
+    frame(SNES_PAD_SELECT); mt_idle(4);
+    mv_bmp("mt-cont-local.bmp");
+    frame(SNES_PAD_L); mt_idle(4);
+    mv_bmp("mt-cont-world.bmp");
+    return;
+  }
+  const MmxMetroidSide *home = mt_side(MT_HOME_SEAM, 1);
+  check(g_ram[0x1f7a] == home->stage && mt_near(0xbad, mt_arrive_x(home), 2) && mt_floor_near(home->floor - 17u),
+      "CONTINUE returns to the saved station");
+  check((g_ram[0x1f96] & 0x40) && (g_ram[0x1f8c] & 0x40) && (mt_state().unlocked >> MT_BOULDER_SEAM & 1),
+      "CONTINUE restores weapons and broken barriers");
+  check((g_ram[0x1f7c] & 0x40) != 0, "CONTINUE with all eight Mavericks keeps the fortress revealed");
+  MmxMetroidState st = mt_state();
+  check(MmxMetroidStageVisited(&st, 0) && MmxMetroidStageVisited(&st, 4) && MmxMetroidStageVisited(&st, 8) &&
+      MmxMetroidVisited(&st, 7, 6, 20), "CONTINUE restores the explored map");
+  if (v3) check(st.waypoints == 1 && MmxMetroidWaypointFound(&st, 0) && !st.upgrades,
+                "a version 3 save continues, with the Central Tower's waypoint and no radar");
+  else {
+    check((st.waypoints & 3) == 3, "CONTINUE restores the waypoints found");
+    check(MmxMetroidUpgradeOwned(&st, MMX_METROID_UPGRADE_RADAR), "CONTINUE restores the Maverick Radar");
+  }
+  /* With all eight Mavericks down, the girder on Kuwanger's face reaches the
+   * fortress. */
+  unsigned sigma = mt_sigma_seam();
+  check(MmxMetroidSeamAt(sigma)->lock == MMX_METROID_LOCK_ALL && MmxMetroidSeamOpen(&st, g_ram, sigma),
+      "the fortress seam is open after CONTINUE");
+  check(mt_teleport(sigma * 2), "Kuwanger's face loads at the fortress girder");
+  int open_face = mt_opening(mt_side(sigma, 0));
+  mv_bmp("mt-face-exit.bmp");
+  check(mt_seam(sigma, 0, "mt-fortress"), "the girder on Kuwanger's face leads into Sigma's fortress");
+  int open_fortress = mt_opening(mt_side(sigma, 1));
+  check((open_face < open_fortress ? open_face : open_fortress) == MmxMetroidSeamAt(sigma)->height,
+      "the fortress door's map marker is as tall as its doorway");
+  check(mt_seam(sigma, 1, "mt-fortress-back"), "the fortress entrance leads back out onto Kuwanger's face");
+}
+
+static void metroid_runtime_checks(void) {
+  char path[512];
+  static uint8_t snapshot[8 << 20];
+  if (!getenv("MMX_METROIDVANIA_SAVE_DIR")) { putenv("MMX_METROIDVANIA_SAVE_DIR=."); }
+  mt_save_file(path, sizeof(path)); remove(path);
+  MmxMetroidSetEnabled(true); MmxMetroidConfigure(MMX_METROID_MAP_SELECT, false);
+  check(mt_start(), "GAME START reaches play in Metroidvania mode");
+  mt_idle(30);
+  mv_status("start");
+  unsigned start_stage = 0, start_x = 0, start_y = 0;
+  MmxMetroidStartPoint(&start_stage, &start_x, &start_y);
+  check(g_ram[0x1f7a] == start_stage && mt_near(0xbad, start_x, 2) && mt_near(0xbb0, start_y, 2) &&
+      !strcmp(MmxMetroidRegionName(start_stage, start_x >> 8, start_y >> 8, NULL), "CENTRAL TOWER"),
+      "a new game begins in the Central Tower");
+  {
+    MmxMetroidState w0 = mt_state();
+    bool only_home = MmxMetroidWaypointCount() >= 14 && MmxMetroidWaypointFound(&w0, 0);
+    for (unsigned i = 1; i < MmxMetroidWaypointCount(); ++i) only_home = only_home && !MmxMetroidWaypointFound(&w0, i);
+    check(only_home, "a new game has found only the Central Tower's waypoint");
+  }
+  printf("  towers take %u of 41 free screen slots\n", MmxMetroidTowerSlots());
+  check(MmxMetroidTowerSlots() > 0 && MmxMetroidTowerSlots() <= 41, "the towers fit stage 7's free screen slots");
+  check(g_ram[0x1f9b] == 1 && g_ram[0x1f80] >= 2, "the intro is treated as cleared and lives are kept");
+  check(mv_word(0x1e5c) > 7000 && mv_word(0x1e56) == 1536 && mv_word(0x1e58) == 1536,
+      "the camera follows the hub's column over its full height");
+  mv_bmp("mt-start.bmp");
+  if (getenv("MT_DUMP")) { FILE *f = fopen("mt-ram.bin", "wb"); if (f) { fwrite(g_ram, 1, 0x20000, f); fclose(f); } return; }
+  if (getenv("MT_SCRIPT")) {
+    /* Probe: drive the new game with an input script. */
+    if (getenv("MT_REVEAL")) MmxMetroidConfigure(MMX_METROID_MAP_SELECT, true); /* the reveal_map option */
+    if (getenv("MT_UNLOCK")) {
+      MmxMetroidState u = mt_state(); u.unlocked = strtoull(getenv("MT_UNLOCK"), NULL, 0); MmxMetroidSetState(&u);
+    }
+    if (getenv("MT_SIDE")) {
+      unsigned index = (unsigned)atoi(getenv("MT_SIDE"));
+      bool ok = mt_teleport(index);
+      char why[128] = "";
+      bool door = ok && mt_door_ok(index, why, sizeof why);
+      printf("  side %u: %s %s%c", index, door ? "ok" : "FAILED", why, 10);
+      mv_bmp("mt-side.bmp");
+    }
+    if (getenv("MT_ARRIVE")) {
+      /* Arrive anywhere: stage.cp.x.floor.facing (1 right, 2 left). */
+      unsigned st = 0, cp = 0, x = 0, f = 0, face = 1;
+      sscanf(getenv("MT_ARRIVE"), "%u.%u.%u.%u.%u", &st, &cp, &x, &f, &face);
+      if (!mt_arrive_at(st, cp, x, f, face)) printf("  arrival FAILED%c", 10);
+      mv_status("  arrived");
+      if (getenv("MT_ADUMP")) { FILE *f = fopen(getenv("MT_ADUMP"), "wb"); if (f) { fwrite(g_ram, 1, 0x20000, f); fclose(f); } }
+    }
+    if (getenv("MT_BORDERS")) {
+      /* l.r.t.b written as the stage's own camera borders, so MT_PLACE can
+       * put X where the arrival checkpoint's camera zone doesn't reach. */
+      static const uint16_t at[8] = {0x1e56, 0x1e58, 0x1e5a, 0x1e5c, 0x1e5e, 0x1e60, 0x1e68, 0x1e6e};
+      unsigned v[4] = {0};
+      sscanf(getenv("MT_BORDERS"), "%u.%u.%u.%u", v, v + 1, v + 2, v + 3);
+      for (unsigned i = 0; i < 8; ++i) put16(at[i], v[i & 3]);
+    }
+    if (getenv("MT_POKE")) {
+      /* addr=value pairs in hex, comma separated, e.g. 1f94=dc,bdb=e. */
+      for (const char *p = getenv("MT_POKE"); p && *p;) {
+        unsigned a = 0, v = 0; int n = 0;
+        if (sscanf(p, "%x=%x%n", &a, &v, &n) != 2) break;
+        if (a < 0x20000) g_ram[a] = (uint8_t)v;
+        p += n; if (*p == ',') ++p;
+      }
+    }
+    if (getenv("MT_PLACE")) { unsigned x = 0, f = 0; sscanf(getenv("MT_PLACE"), "%u.%u", &x, &f); mt_place(x, f); }
+    if (getenv("MT_RAMTEST")) for (unsigned a = 0xc800; a < 0xe800; ++a) g_ram[a] = 0x5a;
+    mt_run_script(getenv("MT_SCRIPT"), "mt-script", getenv("MT_EVERY") ? (unsigned)atoi(getenv("MT_EVERY")) : 20);
+    printf("  after script: items 1f99=%02x hearts 1f9c=%02x weapon bdb=%02x%c", g_ram[0x1f99], g_ram[0x1f9c], g_ram[0xbdb], 10);
+    if (getenv("MT_RAMTEST")) {
+      unsigned changed = 0, first = 0;
+      for (unsigned a = 0xc800; a < 0xe800; ++a) if (g_ram[a] != 0x5a) { if (!changed) first = a; ++changed; }
+      printf("RAMTEST changed=%u first=%04x%c", changed, first, 10);
+    }
+    return;
+  }
+
+  /* The Snow Field: up the tower's ladders to the girder whose east end is
+   * the Snow Field's door. */
+  const MmxMetroidSide *tower = mt_side(MT_HOME_SEAM, 0);
+  check(mt_climb(tower->floor), "the tower's ladders climb from the start to the Snow Field's girder");
+  mv_bmp("mt-hub-exit.bmp");
+  check(mt_seam(MT_HOME_SEAM, 0, "mt-snow"), "walking east off the tower's girder enters the Snow Field");
+  check(mt_state().station_stage == 8 && mt_state().station_side == MT_HOME_SEAM * 2 + 1,
+      "the arrival becomes the station");
+  mt_idle(4);
+  check(mt_save_file(path, sizeof(path)), "progress is written after arriving");
+
+  unsigned x0 = mv_word(0xbad), cam0 = mv_word(0x1e4d);
+  frame(SNES_PAD_SELECT); frame(0);
+  check(mt_state().map_open && !mt_state().map_paused, "Select opens the map during play");
+  for (int t = 0; t < 20; ++t) frame(SNES_PAD_RIGHT);
+  check(mv_word(0xbad) == x0 && mv_word(0x1e4d) == cam0, "play is frozen while the map is open");
+  mv_bmp("mt-map-local.bmp");
+  frame(SNES_PAD_L); frame(0);
+  check(mt_state().map_zoom == 0, "L switches to the whole world");
+  mt_idle(4);
+  mv_bmp("mt-map-world.bmp");
+  frame(SNES_PAD_SELECT); frame(0); frame(0);
+  check(!mt_state().map_open, "Select closes the map");
+  for (int t = 0; t < 10; ++t) frame(SNES_PAD_RIGHT);
+  check(mv_word(0xbad) != x0, "play resumes after the map closes");
+
+  /* A death in a room returns to the door X came in by. */
+  mt_walk_to((int)x0 + 200);
+  mt_kill();
+  bool died = false;
+  for (unsigned t = 0; t < 900 && !(died && mt_playing()); ++t) {
+    frame(0); if (g_ram[0xd3] != 4 || !mt_playing()) died = true;
+  }
+  mt_idle(20);
+  mv_status("respawned in the room");
+  {
+    char why[128] = "";
+    check(died && mt_door_ok(MT_HOME_SEAM * 2 + 1, why, sizeof why), "a death in a room respawns at its door");
+    if (*why) printf("  %s\n", why);
+  }
+  check(mt_seam(MT_HOME_SEAM, 1, "mt-snow-back"), "walking back west returns to the tower's girder");
+  /* On up: the tower's top ladder climbs through the floor under Kuwanger's
+   * face, where the face's own camera takes over again. */
+  check(mt_climb(2752) && mt_playing() && !mt_state().borders_held && mv_word(0x1e5c) == 2560,
+      "the top ladder leads out onto Kuwanger's face with its native camera");
+  mt_idle(30);
+  mv_bmp("mt-face.bmp");
+
+  /* A sealed seam: the Power Plant's fire barrier holds X back. */
+  check(mt_teleport(MT_PLANT_SEAM * 2), "the tower loads beside the Power Plant's door");
+  for (int t = 0; t < 90; ++t) frame(SNES_PAD_RIGHT);
+  const MmxMetroidSide *plant = mt_side(MT_PLANT_SEAM, 0);
+  check(mt_state().pending == MMX_METROID_IDLE && mt_state().deny_timer && (int)mv_word(0xbad) <= (int)plant->x - 40,
+      "a sealed barrier stops X short of the seam");
+  mv_bmp("mt-sealed.bmp");
+
+  /* Rolling Shield breaks the Factory's boulder; the seam opens. */
+  check(mt_teleport(MT_BOULDER_SEAM * 2), "the tower loads beside the Factory's door");
+  g_ram[0x1f8c] = 0xdc; g_ram[0x1f8b] = 0;
+  frame(SNES_PAD_RIGHT); frame(0);
+  g_ram[0xbdb] = 6;
+  mt_idle(20);
+  bool broke = false;
+  for (int t = 0; t < 90 && !broke; ++t) {
+    frame(t < 3 ? SNES_PAD_Y : 0);
+    broke = (mt_state().unlocked >> MT_BOULDER_SEAM & 1) != 0;
+    if (broke) { mt_idle(3); mv_bmp("mt-break.bmp"); }
+  }
+  check(broke, "a Rolling Shield shot breaks the boulder");
+  mt_idle(60);
+  g_ram[0xbdb] = 0;
+  check(mt_seam(MT_BOULDER_SEAM, 0, "mt-factory"), "the opened seam leads into the Factory");
+  check(mt_seam(MT_BOULDER_SEAM, 1, NULL), "and back to the tower");
+
+  /* Every seam, both ways, with the barriers lifted (as if broken; barriers
+   * never seal again). The fortress seam is checked on CONTINUE. */
+  MmxMetroidState keep = mt_state();
+  {
+    MmxMetroidState u = mt_state();
+    u.unlocked = ((uint64_t)1 << MmxMetroidSeamCount()) - 1; MmxMetroidSetState(&u);
+    unsigned failed = 0, heights = 0;
+    for (unsigned k = 0; k < MmxMetroidSeamCount(); ++k) {
+      if (k == mt_sigma_seam()) continue;
+      char why[128] = "", bmp[64], what[160];
+      const MmxMetroidSide *a = mt_side(k, 0), *b = mt_side(k, 1);
+      snprintf(bmp, sizeof bmp, "mt-door-%02u-0", k);
+      bool ok = mt_teleport(k * 2) && mt_door_ok(k * 2, why, sizeof why);
+      int open_a = ok ? mt_opening(a) : -1, open_b = -1;
+      if (ok) mv_bmp(strcat(bmp, ".bmp"));
+      snprintf(bmp, sizeof bmp, "mt-door-%02u-1", k);
+      bool there = ok && mt_seam(k, 0, bmp);
+      if (there && !mt_door_ok(k * 2 + 1, why, sizeof why)) there = false;
+      if (there) open_b = mt_opening(b);
+      bool back = there && mt_seam(k, 1, NULL);
+      if (back && !mt_door_ok(k * 2, why, sizeof why)) back = false;
+      snprintf(what, sizeof what, "seam %u (%s / %s) crosses both ways", k, MmxMetroidRoomAt(a->room)->name,
+          MmxMetroidRoomAt(b->room)->name);
+      printf("%s %s: %s%c", back ? "  ok  " : "  FAIL", what, why, 10);
+      failed += !back;
+      /* The map draws the door as tall as the lower of its two openings. */
+      int opening = open_a < open_b ? open_a : open_b;
+      if (there && opening != MmxMetroidSeamAt(k)->height) {
+        printf("  FAIL seam %u: map height %u, doorway %d (%d / %d)%c", k, MmxMetroidSeamAt(k)->height, opening, open_a,
+            open_b, 10);
+        ++heights;
+      }
+    }
+    check(!failed, "every seam crosses both ways");
+    check(!heights, "every door's map marker is as tall as its doorway");
+    /* An arrival loads the sprite, tile and palette sets ($1F08..$1F0A) the
+     * stage has where X arrives: those of the nearest line that changes them
+     * (type 2 objects $15..$1A), not its checkpoint's. */
+    static const struct { uint8_t side, sets[3]; } want[] = {
+        {1, {0, 0, 0}},  /* Snowfield Gate, at the stage's start, as checkpoint 0 */
+        {3, {1, 0, 0}},  /* Ice Cavern, past the sprite line at x 1503 */
+        {7, {3, 0, 1}},  /* Frost Ridge, though it loads checkpoint 0 (0/0/0) */
+        {10, {6, 0, 1}}, /* Kuwanger's face at the Jungle Edge's door, between lines at y 1339 and 1845 */
+        {32, {5, 1, 2}}, /* Sunken Wreck at its door to the East Tower */
+        {39, {1, 0, 4}}, /* Conduit Works */
+        {67, {3, 0, 3}}, /* Mammoth Foundry, below its shaft's lines */
+    };
+    unsigned wrong = 0;
+    for (unsigned i = 0; i < sizeof(want) / sizeof(*want); ++i) {
+      const MmxMetroidSide *d = mt_side(want[i].side / 2u, want[i].side & 1u);
+      bool ok = mt_teleport(want[i].side) && g_ram[0x1f7a] == d->stage && g_ram[0x1f08] == want[i].sets[0] &&
+          g_ram[0x1f09] == want[i].sets[1] && g_ram[0x1f0a] == want[i].sets[2];
+      printf("%s side %u (%s): sets %x/%x/%x, want %x/%x/%x%c", ok ? "  ok  " : "  FAIL", want[i].side,
+             MmxMetroidRoomAt(d->room)->name, g_ram[0x1f08], g_ram[0x1f09], g_ram[0x1f0a], want[i].sets[0],
+             want[i].sets[1], want[i].sets[2], 10);
+      wrong += !ok;
+    }
+    check(!wrong, "an arrival loads the graphics sets of the spot X arrives at");
+  }
+  { MmxMetroidState u = mt_state(); u.unlocked = keep.unlocked; MmxMetroidSetState(&u); }
+
+  /* Up the East Tower from its base to its top exit. */
+  {
+    const MmxMetroidSide *low = mt_side(MT_EAST_LOW_SEAM, 0), *high = mt_side(MT_EAST_HIGH_SEAM, 0);
+    MmxMetroidState u = mt_state(); u.unlocked = ((uint64_t)1 << MmxMetroidSeamCount()) - 1; MmxMetroidSetState(&u);
+    check(mt_teleport(MT_EAST_LOW_SEAM * 2) && mv_word(0xbad) >> 8 == (low->x - 1u) >> 8, "the East Tower loads at its lowest exit");
+    bool up = mt_climb(high->floor);
+    mt_idle(10);
+    mv_status("east tower top");
+    check(up, "the East Tower's ladders climb from its lowest exit to its highest");
+    mv_bmp("mt-east-tower.bmp");
+    u = mt_state(); u.unlocked = keep.unlocked; MmxMetroidSetState(&u);
+    mt_teleport(MT_HOME_SEAM * 2);
+  }
+
+  /* The Mine's own drop: off the east end of the Minecart Run, the game moves
+   * X and the camera 30 screens west into the Armadillo Depths, and the room
+   * clamp has to let the camera follow him down. */
+  {
+    check(mt_arrive_at(3, 1, 7968, 1376, 1), "X arrives at the east end of the Minecart Run");
+    for (int t = 0; t < 120; ++t) frame(SNES_PAD_RIGHT);
+    bool down = false;
+    for (int t = 0; t < 300 && !down; ++t) {
+      frame(0);
+      down = g_ram[0xbaa] == 0 && mv_word(0xbb0) > 2048;
+    }
+    mt_idle(10);
+    mv_status("mine drop");
+    unsigned room = MmxMetroidRoomIndex(3, mv_word(0xbad), mv_word(0xbb0));
+    int on_screen = (int)mv_word(0xbb0) - (int)mv_word(0x1e50);
+    check(down && mt_playing() && room != MMX_METROID_NONE && !strcmp(MmxMetroidRoomAt(room)->name, "ARMADILLO DEPTHS") &&
+              on_screen > 0 && on_screen < 224,
+          "the drop off the Minecart Run lands X in the Armadillo Depths, on screen");
+    mv_bmp("mt-mine-drop.bmp");
+    mt_teleport(MT_HOME_SEAM * 2);
+  }
+
+  /* The Far West Tower: the Maverick Radar on its base, taken by walking onto
+   * it, marks the Mavericks left on the map; the tower's ladders climb from
+   * the base, past the Scrap Yard's sealed door, to the Highway Ramp's. */
+  {
+    const MmxMetroidUpgrade *radar = MmxMetroidUpgradeAt(MMX_METROID_UPGRADE_RADAR);
+    const MmxMetroidSide *high = mt_side(MT_FAR_WEST_HIGH_SEAM, 1);
+    MmxMetroidState none = mt_state();
+    check(radar && !MmxMetroidUpgradeOwned(&none, MMX_METROID_UPGRADE_RADAR), "a new game starts without the radar");
+    check(mt_teleport(MT_FAR_WEST_HIGH_SEAM * 2 + 1) && g_ram[0x1f7a] == 7 && mt_state().room == high->room,
+          "the Far West Tower loads at the Highway Ramp's door");
+    mt_place(radar->x + 24u, radar->floor);
+    mv_bmp("mt-radar.bmp");
+    MmxMetroidState beside = mt_state();
+    check(!MmxMetroidUpgradeOwned(&beside, MMX_METROID_UPGRADE_RADAR) && mt_floor_near(radar->floor - 17u),
+          "X stands on the tower's base beside the radar");
+    mt_walk_to((int)radar->x);
+    MmxMetroidState got = mt_state();
+    check(MmxMetroidUpgradeOwned(&got, MMX_METROID_UPGRADE_RADAR) && got.upgrade_flash,
+          "walking onto the Maverick Radar takes it");
+    mt_idle(30);
+    mv_bmp("mt-radar-notice.bmp");
+    unsigned lost = 0, marked = 0;
+    for (unsigned i = 0; i < MmxMetroidBossCount(); ++i) {
+      const MmxMetroidBoss *b = MmxMetroidBossAt(i);
+      unsigned room = MmxMetroidRoomIndex(b->stage, b->x, b->y);
+      if (room == MMX_METROID_NONE || !MmxMetroidRoomScreen(room, b->x >> 8, b->y >> 8)) {
+        printf("  FAIL boss %s at (%u,%u) lies in no room%c", b->name, b->x, b->y, 10); ++lost;
+      }
+      marked += MmxMetroidBossMarked(g_ram, b);
+    }
+    check(!lost && MmxMetroidBossCount() == 9, "every boss the radar marks lies on a screen of a room on the map");
+    check(marked == 8 - MmxMetroidBossesDefeated(g_ram), "the radar marks the Mavericks left, and not yet Sigma");
+    frame(SNES_PAD_SELECT); frame(0); mt_idle(4);
+    check(mt_state().map_open, "the map opens with the radar");
+    mv_bmp("mt-radar-map-local.bmp");
+    frame(SNES_PAD_L); mt_idle(4);
+    mv_bmp("mt-radar-map-world.bmp");
+    frame(SNES_PAD_SELECT); frame(0); frame(0);
+    check(!mt_state().map_open, "and closes");
+    bool up = mt_climb(high->floor);
+    mt_idle(10);
+    mv_status("far west tower top");
+    check(up, "the Far West Tower's ladders climb from its base to the Highway Ramp's door");
+    mv_bmp("mt-far-west.bmp");
+    mt_teleport(MT_HOME_SEAM * 2);
+  }
+
+  /* Waypoints: standing on the Middle Spire's pad finds it, Up opens the warp
+   * menu with play frozen, and the Central Tower's pad, found from the start,
+   * is a warp away. Then a warp to every waypoint in turn. */
+  {
+    /* The East Tower climb and the Mine drop have walked over two pads. */
+    MmxMetroidState w0 = mt_state(); w0.waypoints = 1; MmxMetroidSetState(&w0);
+    const MmxMetroidWaypoint *home = MmxMetroidWaypointAt(0), *spire = MmxMetroidWaypointAt(1);
+    check(mt_arrive_at(spire->stage, spire->cp, spire->x, spire->floor, 1), "X arrives on the Middle Spire's pad");
+    mt_idle(2);
+    MmxMetroidState w1 = mt_state();
+    check(MmxMetroidWaypointFound(&w1, 1) && w1.warp_flash, "standing on a pad finds its waypoint");
+    /* Past the fade-in, on a frame where the blinking notice shows. */
+    for (int t = 0; t < 60 && (mt_state().warp_flash > 90 || (mt_state().warp_flash & 8)); ++t) frame(0);
+    mv_bmp("mt-waypoint-found.bmp");
+    frame(SNES_PAD_UP); frame(0);
+    unsigned x0 = mv_word(0xbad);
+    for (int t = 0; t < 10; ++t) frame(SNES_PAD_RIGHT);
+    check(mt_state().warp_menu == 2 && mv_word(0xbad) == x0, "Up on a found pad opens the warp menu, and play is frozen");
+    mt_idle(4);
+    mv_bmp("mt-warp-menu.bmp");
+    frame(SNES_PAD_DOWN); frame(0);
+    check(mt_state().warp_menu == 1, "Down moves to the next waypoint found, past those not found");
+    frame(SNES_PAD_RIGHT); frame(0);
+    check(mt_state().warp_menu == 2, "Right moves across to the list's second column");
+    frame(SNES_PAD_LEFT); frame(0);
+    check(mt_state().warp_menu == 1, "and Left back to the first");
+    frame(SNES_PAD_A);
+    bool warped = mt_wait(1500);
+    mt_idle(30);
+    mv_status("warped home");
+    check(warped && g_ram[0x1f7a] == home->stage && mt_near(0xbad, home->x, 2) && mt_floor_near(home->floor - 17u) &&
+              mt_state().room == home->room,
+          "choosing a waypoint warps X onto its pad");
+    {
+      MmxMetroidState all = mt_state();
+      all.waypoints = (uint16_t)((1u << MmxMetroidWaypointCount()) - 1); MmxMetroidSetState(&all);
+      unsigned failed = 0;
+      for (unsigned k = 1; k <= MmxMetroidWaypointCount(); ++k) {
+        unsigned i = k % MmxMetroidWaypointCount();
+        const MmxMetroidWaypoint *w = MmxMetroidWaypointAt(i);
+        MmxMetroidState m = mt_state(); m.warp_menu = (uint8_t)(i + 1); MmxMetroidSetState(&m);
+        frame(SNES_PAD_A);
+        bool ok = mt_wait(1500);
+        mt_idle(30);
+        int on_screen = (int)mv_word(0xbb0) - (int)mv_word(0x1e50);
+        ok = ok && g_ram[0x1f7a] == w->stage && mt_near(0xbad, w->x, 3) && mt_floor_near(w->floor - 17u) &&
+            mt_state().room == w->room && MmxMetroidWaypointUnder(g_ram) == i && on_screen > 16 && on_screen < 224;
+        char bmp[48];
+        snprintf(bmp, sizeof bmp, "mt-warp-%02u.bmp", i);
+        mv_bmp(bmp);
+        printf("%s warp to waypoint %u (%s): p=(%u,%u) cam=(%u,%u)%c", ok ? "  ok  " : "  FAIL", i,
+               MmxMetroidRoomAt(w->room)->name, mv_word(0xbad), mv_word(0xbb0), mv_word(0x1e4d), mv_word(0x1e50), 10);
+        failed += !ok;
+      }
+      check(!failed, "a warp reaches every waypoint, X standing on its pad");
+      /* The pad warped to is where a death restarts X (the Broken Overpass's
+       * pad, on a floor flat well beyond the 20 px X is moved). */
+      const MmxMetroidWaypoint *w = MmxMetroidWaypointAt(6);
+      MmxMetroidState m = mt_state(); m.warp_menu = 7; MmxMetroidSetState(&m);
+      frame(SNES_PAD_A);
+      bool there = mt_wait(1500);
+      mt_idle(30);
+      mt_place(w->x + 20u, w->floor);
+      mt_kill();
+      bool died = false;
+      for (unsigned t = 0; t < 900 && !(died && mt_playing()); ++t) {
+        frame(0); if (g_ram[0xd3] != 4 || !mt_playing()) died = true;
+      }
+      mt_idle(30);
+      mv_status("respawned after a warp");
+      check(there && died && g_ram[0x1f7a] == w->stage && mt_near(0xbad, w->x, 3) && mt_floor_near(w->floor - 17u),
+            "a death after a warp restarts X on the pad he warped to");
+      MmxMetroidState back = mt_state(); back.waypoints = 3; MmxMetroidSetState(&back);
+    }
+    mt_teleport(MT_HOME_SEAM * 2);
+  }
+
+  /* Start, then Select: the map over the pause menu. */
+  frame(SNES_PAD_START); mt_idle(40);
+  check(g_ram[0x1f24] != 0, "Start opens the pause menu");
+  mv_bmp("mt-pause.bmp");
+  frame(SNES_PAD_SELECT); frame(0);
+  check(mt_state().map_open && mt_state().map_paused, "Select on the pause menu opens the map");
+  mt_idle(4);
+  mv_bmp("mt-pause-map.bmp");
+  frame(SNES_PAD_SELECT); mt_idle(4);
+  check(!mt_state().map_open && g_ram[0x1f24] != 0, "closing the map returns to the pause menu");
+  frame(SNES_PAD_START); mt_idle(60);
+  check(g_ram[0x1f24] == 0 && mt_playing(), "Start leaves the pause menu");
+
+  size_t n = RtlSaveSnapshotToMemory(snapshot, sizeof(snapshot));
+  check(n != 0, "Metroidvania snapshot saves");
+  MmxMetroidState saved = mt_state(), changed = saved;
+  changed.unlocked = 0; changed.station_x = 99; changed.visited[7][0] ^= 1; changed.waypoints = 1; changed.upgrades = 0;
+  MmxMetroidSetState(&changed);
+  check(RtlLoadSnapshotFromMemory(snapshot, n), "Metroidvania snapshot restores");
+  check(mt_state().unlocked == saved.unlocked && mt_state().station_x == saved.station_x &&
+      !memcmp(mt_state().visited, saved.visited, sizeof(saved.visited)) && mt_state().waypoints == saved.waypoints &&
+      mt_state().upgrades == saved.upgrades && saved.upgrades == 1,
+      "snapshots carry broken barriers, the station, the explored map, the waypoints found and the radar");
+  mt_idle(4);
+  {
+    FILE *f = fopen(path, "rb"); uint8_t image[4096] = {0};
+    size_t got = f ? fread(image, 1, sizeof(image), f) : 0; if (f) fclose(f);
+    uint64_t unlocked = 0;
+    memcpy(&unlocked, image + 16, 8);
+    /* Version 4: the waypoints follow the explored map (56 + 13 * 128), then
+     * the upgrades. */
+    unsigned found = image[1720] | image[1721] << 8, owned = image[1722] | image[1723] << 8;
+    check(got == 1728 && !memcmp(image, "MMXMVSAV", 8) && image[8] == 4 && (unlocked >> MT_BOULDER_SEAM & 1) &&
+        image[28] == 7 && image[30] == MT_HOME_SEAM * 2 && found == 3 && owned == 1,
+        "the save file records broken barriers, the station, the waypoints found and the radar");
+  }
+
+  /* A death in a tower respawns at the tower station. */
+  unsigned hx = mt_state().station_x, hy = mt_state().station_y;
+  mt_walk_to(hx < 1664 ? (int)hx + 60 : (int)hx - 60);
+  check(mt_state().borders_held && mt_playing(), "X stands in the tower before the fatal hit");
+  mt_kill();
+  died = false;
+  for (unsigned t = 0; t < 900 && !(died && mt_playing()); ++t) {
+    frame(0); if (g_ram[0xd3] != 4 || !mt_playing()) died = true;
+  }
+  mt_idle(20);
+  mv_status("respawned");
+  check(died && mt_playing() && g_ram[0x1f7a] == 7 && mt_near(0xbad, hx, 2) && mt_near(0xbb0, hy, 2),
+      "a death in a tower respawns at the tower station");
+  mv_bmp("mt-respawn.bmp");
+
+  /* Into the Snow Field and on to its last checkpoint, then beat Penguin as
+   * the eighth Maverick: the native fortress reveal plays, then X is back
+   * outside the boss room, at the door of the room before it. */
+  MmxMetroidState s = mt_state(); s.pending = MMX_METROID_REQUESTED; s.cross_side = MT_HOME_SEAM * 2 + 1; MmxMetroidSetState(&s);
+  for (int t = 0; t < 60 && mt_state().pending != MMX_METROID_LOADING; ++t) frame(0);
+  s = mt_state(); s.target_cp = 2; s.arrive_x = s.arrive_y = 0; s.arrive_side = MMX_METROID_NONE; MmxMetroidSetState(&s);
+  check(mt_wait(1500) && g_ram[0x1f7a] == 8 && g_ram[0x1f81] == 2, "the Snow Field's last checkpoint loads");
+  for (unsigned w = 1; w <= 7; ++w) g_ram[0x1f86 + w * 2] = 0xdc;
+  interp_bridge_add_pre_opcode_hook(0x84aadd, mv_boss_hook);
+  mv_boss_obj = 0;
+  mv_boss_run(6000, true);
+  mv_status("boss run end");
+  mv_bmp("mt-boss-end.bmp");
+  check((g_ram[0x1f96] & 0x40) != 0, "defeating Chill Penguin awards Shotgun Ice");
+  /* Only the reveal ($80:9C13) sets this flag; a new game clears it. */
+  check((g_ram[0x1f7c] & 0x40) != 0, "the eighth Maverick shows the fortress reveal");
+  check(mt_wait(3000), "play resumes after the boss without waiting on the password screen");
+  mt_idle(20);
+  mv_status("after boss");
+  {
+    const MmxMetroidSide *before = mt_side(MT_PENGUIN_SEAM, 0);
+    check(g_ram[0x1f7a] == 8 && mt_near(0xbad, mt_arrive_x(before), 2) && mt_floor_near(before->floor - 17u) &&
+        (g_ram[0xbb9] & 0x40) == 0, "a defeated boss returns X outside its room, facing away");
+  }
+  check(g_ram[0x1f80] >= 2, "lives stay topped up");
+  {
+    MmxMetroidState st = mt_state();
+    check(MmxMetroidSeamOpen(&st, g_ram, mt_sigma_seam()), "all eight Mavericks open the fortress seam");
+  }
+  mv_bmp("mt-after-boss.bmp");
+  /* Home for the continue run: the Snow Field's door from the tower. */
+  check(mt_teleport(MT_HOME_SEAM * 2 + 1), "the Snow Field loads at its door");
+
+  /* Seams stay inert while a scripted sequence ($1F7F, the ending's ride)
+   * runs. */
+  g_ram[0x1f7f] = 1;
+  for (int t = 0; t < 60; ++t) frame(SNES_PAD_LEFT);
+  check(mt_state().pending == MMX_METROID_IDLE && mt_state().near_seam == MMX_METROID_NONE,
+      "seams stay inert while a scripted sequence runs");
+  g_ram[0x1f7f] = 0; mt_idle(2);
+  if (getenv("MT_MAP_DEMO")) {
+    /* Presentation fixture: most rooms explored, a few barriers broken. */
+    MmxMetroidState d = mt_state();
+    for (unsigned i = 0; i < MmxMetroidRoomCount(); ++i) {
+      const MmxMetroidRoom *m = MmxMetroidRoomAt(i);
+      if (m->stage >= 9 || m->stage == 5 || i == 18 || i == 36) continue;
+      for (unsigned y = m->y0 / 256; y < m->y1 / 256; ++y)
+        for (unsigned x = m->x0 / 256; x < m->x1 / 256; ++x)
+          if (MmxMetroidRoomScreen(i, x, y)) d.visited[m->stage][y * 4 + x / 8] |= (uint8_t)(1u << (x & 7));
+    }
+    d.unlocked |= (uint64_t)1 << MT_BOULDER_SEAM | (uint64_t)1 << MT_PLANT_SEAM;
+    for (unsigned i = 0; i < MmxMetroidWaypointCount(); ++i) {
+      const MmxMetroidWaypoint *w = MmxMetroidWaypointAt(i);
+      if (w->stage != 5 && w->room != 18) d.waypoints |= (uint16_t)(1u << i); /* those of explored rooms */
+    }
+    MmxMetroidSetState(&d);
+    frame(SNES_PAD_SELECT); mt_idle(4);
+    mv_bmp("mt-demo-local.bmp");
+    frame(SNES_PAD_L); mt_idle(4);
+    mv_bmp("mt-demo-world.bmp");
+    frame(SNES_PAD_L); frame(0); for (int t = 0; t < 30; ++t) frame(SNES_PAD_RIGHT);
+    mv_bmp("mt-demo-pan.bmp");
+    frame(SNES_PAD_SELECT); frame(0);
+    /* The warp menu with those waypoints found, the Frost Ridge's chosen. */
+    MmxMetroidState w = mt_state(); w.warp_menu = 8; MmxMetroidSetState(&w);
+    mt_idle(4);
+    mv_bmp("mt-demo-warp.bmp");
+    frame(SNES_PAD_B); frame(0);
+  }
+}

@@ -1,0 +1,193 @@
+/* The world of Metroidvania mode: rooms, the seams that join them, and the
+ * towers built into stage 7. Laid out on a world grid of 256-pixel screens;
+ * see docs/metroidvania.md. Rooms of a native stage are rectangles of its own
+ * level, cut at screen boundaries where the floor is flat. */
+
+static const MmxMetroidRoom rooms[] = {
+  { 7, MMX_METROID_ROOM_SHAFT ,  1536,  2816,  1792,  8192,      0,      0, 0xFFE8E070u, "CENTRAL TOWER", "CENTRAL TOWER"}, /* 0 */
+  { 7, MMX_METROID_ROOM_SHAFT ,  2816,  2304,  3072,  4864,   2304,      0, 0xFFE8E070u, "MIDDLE SPIRE", "CENTRAL TOWER"}, /* 1 */
+  { 7, MMX_METROID_ROOM_SHAFT ,  3328,   256,  3584,  2560,   2816,   -256, 0xFFE8E070u, "NORTH SPIRE", "CENTRAL TOWER"}, /* 2 */
+  { 7, MMX_METROID_ROOM_SHAFT ,  3840,  4864,  4096,  7936,   3072,      0, 0xFFE8E070u, "SOUTH SPIRE", "CENTRAL TOWER"}, /* 3 */
+  { 7, MMX_METROID_ROOM_SHAFT ,  4352,  4864,  4608,  8192,  -5632,    768, 0xFFE8E070u, "WEST SPIRE", "CENTRAL TOWER"}, /* 4 */
+  { 7, MMX_METROID_ROOM_SHAFT ,  2304,   256,  2560,  8192,   8960,   -256, 0xFFE8E070u, "EAST TOWER", "CENTRAL TOWER"}, /* 5 */
+  { 7, MMX_METROID_ROOM_BRIDGE,  2048,   256,  2304,   512,   8960,   -256, 0xFFE8E070u, "EAST TOWER", "CENTRAL TOWER"}, /* 6 */
+  { 7, MMX_METROID_ROOM_BRIDGE,  2048,  3328,  2304,  3584,   8960,   -256, 0xFFE8E070u, "EAST TOWER", "CENTRAL TOWER"}, /* 7 */
+  { 7, MMX_METROID_ROOM_FREE  ,     0,     0,  2048,  6144,      0,      0, 0xFFC870E8u, "SKY TOWER", "SKY TOWER"}, /* 8 */
+  { 8, MMX_METROID_ROOM_NATIVE,     0,  1024,  1536,  1280,   1792,   2240, 0xFFA8ECFFu, "SNOWFIELD GATE", "SNOW FIELD"}, /* 9 */
+  { 8, MMX_METROID_ROOM_NATIVE,  1536,   512,  3328,  1536,   1792,   2240, 0xFFA8ECFFu, "ICE CAVERN", "SNOW FIELD"}, /* 10 */
+  { 8, MMX_METROID_ROOM_NATIVE,  3328,     0,  5632,  1024,   2048,   3648, 0xFFA8ECFFu, "FROST RIDGE", "SNOW FIELD"}, /* 11 */
+  { 8, MMX_METROID_ROOM_NATIVE,  5632,     0,  7936,  1024,   2048,   3648, 0xFFA8ECFFu, "PENGUIN GLACIER", "SNOW FIELD"}, /* 12 */
+  { 6, MMX_METROID_ROOM_NATIVE,     0,     0,  2560,  1280,   1792,   4624, 0xFFF0D040u, "GENERATOR HALL", "POWER PLANT"}, /* 13 */
+  { 6, MMX_METROID_ROOM_NATIVE,  2560,     0,  5120,  1280,   1792,   4624, 0xFFF0D040u, "CONDUIT WORKS", "POWER PLANT"}, /* 14 */
+  { 6, MMX_METROID_ROOM_NATIVE,  5120,     0,  7936,  1280,   2048,   4864, 0xFFF0D040u, "MANDRILL CORE", "POWER PLANT"}, /* 15 */
+  { 3, MMX_METROID_ROOM_NATIVE,     0,     0,  2304,  1024,   7168,   6720, 0xFFD89858u, "QUARRY RIM", "MINE"}, /* 16 */
+  { 3, MMX_METROID_ROOM_NATIVE,  2304,     0,  4096,  1024,   7168,   6720, 0xFFD89858u, "ORE CHUTE", "MINE"}, /* 17 */
+  { 3, MMX_METROID_ROOM_NATIVE,  4096,   512,  8192,  2048,   7424,   5648, 0xFFD89858u, "MINECART RUN", "MINE"}, /* 18 */
+  { 4, MMX_METROID_ROOM_NATIVE,     0,     0,  2304,  1024,  -5632,   7952, 0xFFFF7848u, "SCRAP YARD", "FACTORY"}, /* 19 */
+  { 4, MMX_METROID_ROOM_NATIVE,  2304,     0,  4352,  1024,  -5632,   7952, 0xFFFF7848u, "FURNACE LINE", "FACTORY"}, /* 20 */
+  { 4, MMX_METROID_ROOM_NATIVE,  4352,     0,  5632,  1024,  -2560,   7408, 0xFFFF7848u, "SMELTER BRIDGE", "FACTORY"}, /* 21 */
+  { 4, MMX_METROID_ROOM_NATIVE,  5632,     0,  8192,  1024,  -2560,   7408, 0xFFFF7848u, "MAMMOTH FOUNDRY", "FACTORY"}, /* 22 */
+  { 2, MMX_METROID_ROOM_NATIVE,     0,     0,  2048,  1536,   1792,    960, 0xFF58D468u, "JUNGLE EDGE", "JUNGLE"}, /* 23 */
+  { 2, MMX_METROID_ROOM_NATIVE,  2048,     0,  4352,  1536,   1792,    960, 0xFF58D468u, "WATERFALL CAVE", "JUNGLE"}, /* 24 */
+  { 2, MMX_METROID_ROOM_NATIVE,  4352,     0,  6400,  1536,   7168,     80, 0xFF58D468u, "THORN CANOPY", "JUNGLE"}, /* 25 */
+  { 2, MMX_METROID_ROOM_NATIVE,  6400,     0,  8192,  1536,   7168,     80, 0xFF58D468u, "CHAMELEON GROVE", "JUNGLE"}, /* 26 */
+  { 5, MMX_METROID_ROOM_NATIVE,     0,     0,  1792,  1792,   6400,     48, 0xFF80C0FFu, "AIRPORT TERMINAL", "AIRPORT"}, /* 27 */
+  { 5, MMX_METROID_ROOM_NATIVE,  1792,     0,  4608,  1792,   6400,     48, 0xFF80C0FFu, "RUNWAY", "AIRPORT"}, /* 28 */
+  { 5, MMX_METROID_ROOM_NATIVE,  4608,     0,  7424,  1792,   6912,   1936, 0xFF80C0FFu, "EAGLE AIRSHIP", "AIRPORT"}, /* 29 */
+  { 1, MMX_METROID_ROOM_NATIVE,     0,     0,  3584,  1280,   5376,   2560, 0xFF4C8CFFu, "SHALLOWS", "OCEAN"}, /* 30 */
+  { 1, MMX_METROID_ROOM_NATIVE,  3584,     0,  5632,  1280,   5376,   2560, 0xFF4C8CFFu, "SUNKEN WRECK", "OCEAN"}, /* 31 */
+  { 1, MMX_METROID_ROOM_NATIVE,  5632,     0,  7680,  1280,   5888,   2768, 0xFF4C8CFFu, "OCTOPUS DEEP", "OCEAN"}, /* 32 */
+  { 0, MMX_METROID_ROOM_NATIVE,     0,     0,  2048,   768,  -5888,   5920, 0xFFB8C0D0u, "HIGHWAY RAMP", "CENTRAL HIGHWAY"}, /* 33 */
+  { 0, MMX_METROID_ROOM_NATIVE,  2048,     0,  4608,   768,  -5888,   5920, 0xFFB8C0D0u, "BROKEN OVERPASS", "CENTRAL HIGHWAY"}, /* 34 */
+  { 0, MMX_METROID_ROOM_NATIVE,  4608,     0,  7168,   768,  -5632,   6784, 0xFFB8C0D0u, "HIGHWAY END", "CENTRAL HIGHWAY"}, /* 35 */
+  { 3, MMX_METROID_ROOM_NATIVE,     0,  2048,  5376,  2816,   5376,   6416, 0xFFD89858u, "ARMADILLO DEPTHS", "MINE"}, /* 36 */
+  { 9, MMX_METROID_ROOM_FREE  ,     0,     0,  8192,  8192,   1792,  -1776, 0xFFA898C0u, "SIGMA FORTRESS", "SIGMA FORTRESS"}, /* 37 */
+  {10, MMX_METROID_ROOM_FREE  ,     0,     0,  8192,  8192,   7680,  -3056, 0xFFA898C0u, "SIGMA FORTRESS", "SIGMA FORTRESS"}, /* 38 */
+  {11, MMX_METROID_ROOM_FREE  ,     0,     0,  8192,  8192,  13056,  -3824, 0xFFA898C0u, "SIGMA FORTRESS", "SIGMA FORTRESS"}, /* 39 */
+  {12, MMX_METROID_ROOM_FREE  ,     0,     0,  8192,  8192,  17664,  -4848, 0xFFA898C0u, "SIGMA FORTRESS", "SIGMA FORTRESS"}, /* 40 */
+  /* Added after the layout script: the Far West Tower joins the west ends of
+   * the Highway Ramp and the Scrap Yard, the starts of their stages. Its rows
+   * keep the West Spire's face phases, one row lower, so most of its screens
+   * share the West Spire's slots. The Scrap Yard's door is a screen east of
+   * the Highway Ramp's, so a bridge reaches it on the map. */
+  { 7, MMX_METROID_ROOM_SHAFT ,  4864,  5120,  5120,  8192, -11008,    784, 0xFFE8E070u, "FAR WEST TOWER", "CENTRAL TOWER"}, /* 41 */
+  { 7, MMX_METROID_ROOM_BRIDGE,  5120,  7680,  5376,  7936, -11008,    784, 0xFFE8E070u, "FAR WEST TOWER", "CENTRAL TOWER"}, /* 42 */
+};
+enum { ROOM_COUNT = sizeof(rooms) / sizeof(*rooms) };
+
+#define SIDE(st, cp, room, dir, x, fl, l, r, t, b) {(st), (cp), (room), (dir), (x), (fl), {(l), (r), (t), (b)}}
+static const MmxMetroidSeam seams[] = {
+  {{SIDE(7, 1, 0, +1, 1792, 3440, 0, 0, 0, 0), SIDE(8, 0, 9, -1, 0, 1200, 0, 2560, 1024, 1024)}, 0, 128}, /* CT-P1 */
+  {{SIDE(8, 0, 9, +1, 1536, 1152, 0, 2560, 1024, 1024), SIDE(8, 0, 10, -1, 1536, 1152, 0, 2560, 1024, 1024)}, 0, 128}, /* P1-P2 */
+  {{SIDE(8, 0, 10, +1, 3328, 640, 2304, 7168, 512, 512), SIDE(7, 1, 1, -1, 2816, 2992, 0, 0, 0, 0)}, 0, 48}, /* P2-S1 */
+  {{SIDE(7, 1, 1, +1, 3072, 4288, 0, 0, 0, 0), SIDE(8, 0, 11, -1, 3328, 640, 2304, 7168, 512, 512)}, 0, 112}, /* S1-P3 */
+  {{SIDE(8, 1, 11, +1, 5632, 576, 2304, 7168, 256, 768), SIDE(8, 1, 12, -1, 5632, 576, 2304, 7168, 256, 768)}, 0, 128}, /* P3-P4 */
+  {{SIDE(7, 1, 8, +1, 1792, 1648, 1536, 1536, 512, 2560), SIDE(2, 0, 23, -1, 0, 688, 0, 7424, 512, 512)}, 7, 128}, /* FACE-J1 */
+  {{SIDE(2, 0, 23, +1, 2048, 736, 0, 7424, 512, 528), SIDE(2, 0, 24, -1, 2048, 736, 0, 7424, 512, 528)}, 0, 128}, /* J1-J2 */
+  {{SIDE(2, 0, 24, +1, 4352, 320, 0, 7424, 256, 528), SIDE(7, 1, 2, -1, 3328, 1456, 0, 0, 0, 0)}, 0, 48}, /* J2-S2 */
+  {{SIDE(7, 1, 2, +1, 3584, 2000, 0, 0, 0, 0), SIDE(5, 0, 27, -1, 0, 1696, 0, 6400, 1536, 1536)}, 0, 48}, /* S2-E1 */
+  {{SIDE(5, 0, 27, +1, 1792, 928, 0, 6400, 0, 799), SIDE(5, 0, 28, -1, 1792, 928, 0, 6400, 0, 799)}, 0, 128}, /* E1-E2 */
+  {{SIDE(5, 1, 28, +1, 4608, 224, 0, 6400, 0, 287), SIDE(7, 1, 5, -1, 2304, 464, 0, 0, 0, 0)}, 0, 48}, /* E2-S5 */
+  {{SIDE(7, 1, 5, +1, 2560, 656, 0, 0, 0, 0), SIDE(2, 0, 25, -1, 4352, 320, 0, 7424, 256, 528)}, 0, 128}, /* S5-J3 */
+  {{SIDE(2, 1, 25, +1, 6400, 464, 0, 7424, 256, 272), SIDE(2, 1, 26, -1, 6400, 464, 0, 7424, 256, 272)}, 0, 128}, /* J3-J4 */
+  {{SIDE(7, 1, 5, +1, 2560, 2416, 0, 0, 0, 0), SIDE(5, 1, 29, -1, 4608, 224, 0, 6400, 0, 287)}, 2, 128}, /* S5-E3 */
+  {{SIDE(7, 1, 1, +1, 3072, 2992, 0, 0, 0, 0), SIDE(1, 0, 30, -1, 0, 432, 16, 6912, 287, 287)}, 5, 128}, /* S1-O1 */
+  {{SIDE(1, 0, 30, +1, 3584, 592, 16, 6912, 287, 543), SIDE(1, 0, 31, -1, 3584, 592, 16, 6912, 287, 543)}, 0, 128}, /* O1-O2 */
+  {{SIDE(1, 1, 31, +1, 5632, 704, 4032, 6912, 287, 543), SIDE(7, 1, 5, -1, 2304, 3536, 0, 0, 0, 0)}, 5, 48}, /* O2-S5 */
+  {{SIDE(7, 1, 5, +1, 2560, 3728, 0, 0, 0, 0), SIDE(1, 1, 32, -1, 5632, 704, 4032, 6912, 287, 543)}, 5, 128}, /* S5-O3 */
+  {{SIDE(7, 1, 0, +1, 1792, 5552, 0, 0, 0, 0), SIDE(6, 0, 13, -1, 0, 928, 0, 2816, 512, 768)}, 8, 112}, /* CT-M1 */
+  {{SIDE(6, 0, 13, +1, 2560, 672, 0, 2816, 512, 512), SIDE(6, 0, 14, -1, 2560, 672, 0, 2816, 512, 512)}, 0, 128}, /* M1-M2 */
+  {{SIDE(6, 1, 14, +1, 5120, 944, 2816, 5376, 768, 1024), SIDE(7, 1, 3, -1, 3840, 5568, 0, 0, 0, 0)}, 0, 48}, /* M2-S3 */
+  {{SIDE(7, 1, 3, +1, 4096, 5808, 0, 0, 0, 0), SIDE(6, 1, 15, -1, 5120, 944, 2816, 5376, 768, 1024)}, 8, 112}, /* S3-M3 */
+  {{SIDE(7, 1, 3, +1, 4096, 7104, 0, 0, 0, 0), SIDE(3, 0, 16, -1, 0, 384, 0, 7936, 256, 512)}, 6, 128}, /* S3-A1 */
+  {{SIDE(3, 0, 16, +1, 2304, 672, 0, 7936, 512, 512), SIDE(3, 0, 17, -1, 2304, 672, 0, 7936, 512, 512)}, 0, 128}, /* A1-A2 */
+  {{SIDE(3, 0, 17, +1, 4096, 896, 0, 7936, 768, 768), SIDE(7, 1, 5, -1, 2304, 7888, 0, 0, 0, 0)}, 6, 48}, /* A2-S5 */
+  {{SIDE(7, 1, 5, +1, 2560, 6800, 0, 0, 0, 0), SIDE(3, 0, 18, -1, 4096, 896, 0, 7936, 768, 768)}, 6, 96}, /* S5-A3 */
+  {{SIDE(0, 1, 34, +1, 4608, 336, 0, 6912, 256, 256), SIDE(7, 1, 4, -1, 4352, 5488, 0, 0, 0, 0)}, 0, 48}, /* H2-S4 */
+  {{SIDE(0, 0, 33, +1, 2048, 368, 0, 6912, 256, 256), SIDE(0, 0, 34, -1, 2048, 368, 0, 6912, 256, 256)}, 0, 128}, /* H1-H2 */
+  {{SIDE(7, 1, 4, +1, 4608, 6352, 0, 0, 0, 0), SIDE(0, 1, 35, -1, 4608, 336, 0, 6912, 256, 256)}, 0, 128}, /* S4-H3 */
+  {{SIDE(0, 2, 35, +1, 7168, 448, 0, 6912, 256, 256), SIDE(7, 1, 0, -1, 1536, 7088, 0, 0, 0, 0)}, 0, 48}, /* H3-CT */
+  {{SIDE(4, 1, 20, +1, 4352, 416, 16, 7168, 256, 287), SIDE(7, 1, 4, -1, 4352, 7600, 0, 0, 0, 0)}, 3, 48}, /* F2-S4 */
+  {{SIDE(4, 0, 19, +1, 2304, 960, 16, 7168, 512, 799), SIDE(4, 0, 20, -1, 2304, 960, 16, 7168, 512, 799)}, 0, 112}, /* F1-F2 */
+  {{SIDE(7, 1, 0, +1, 1792, 7824, 0, 0, 0, 0), SIDE(4, 1, 21, -1, 4352, 416, 16, 7168, 256, 287)}, 3, 128}, /* CT-F3 */
+  {{SIDE(4, 1, 21, +1, 5632, 704, 16, 7168, 256, 543), SIDE(4, 1, 22, -1, 5632, 704, 16, 7168, 256, 543)}, 0, 64}, /* F3-F4 */
+  {{SIDE(7, 1, 8, +1, 1792, 704, 1536, 1536, 512, 2560), SIDE(9, 0, 37, -1, 0, 2480, 0, 0, 0, 0)}, 9, 128}, /* FACE-SIGMA */
+  /* The Far West Tower's doors, after the fortress's so that saved seam and
+   * side numbers keep their meaning. */
+  {{SIDE(0, 0, 33, -1, 0, 384, 0, 6912, 256, 256), SIDE(7, 1, 41, +1, 5120, 5520, 0, 0, 0, 0)}, 0, 128}, /* H1-S6 */
+  {{SIDE(4, 0, 19, -1, 0, 688, 16, 7168, 512, 799), SIDE(7, 1, 41, +1, 5120, 7856, 0, 0, 0, 0)}, 2, 128}, /* F1-S6 */
+};
+#undef SIDE
+enum { SEAM_COUNT = sizeof(seams) / sizeof(*seams), SIDE_COUNT = SEAM_COUNT * 2 };
+
+/* Towers in stage 7: room, layout column, top and bottom screen rows, the
+ * face pattern's phase at the top, and whether a cap closes the top. */
+static const Tower towers[] = {
+  {0, 6, 11, 31, 0, 0}, /* CENTRAL TOWER */
+  {1, 11, 9, 18, 2, 1}, /* MIDDLE SPIRE */
+  {2, 13, 1, 9, 0, 1}, /* NORTH SPIRE */
+  {3, 15, 19, 30, 1, 1}, /* SOUTH SPIRE */
+  {4, 17, 19, 31, 0, 1}, /* WEST SPIRE */
+  {5, 9, 1, 31, 0, 1}, /* EAST TOWER */
+  {41, 19, 20, 31, 0, 1}, /* FAR WEST TOWER */
+};
+enum { TOWER_COUNT = sizeof(towers) / sizeof(*towers) };
+/* Exits: tower, screen row, girder metatile row, west side. */
+static const TowerExit tower_exits[] = {
+  {0, 13, 7, 0},
+  {0, 21, 11, 0},
+  {0, 27, 11, 1},
+  {0, 30, 9, 0},
+  {1, 11, 11, 1},
+  {1, 16, 12, 0},
+  {1, 11, 11, 0},
+  {2, 5, 11, 1},
+  {2, 7, 13, 0},
+  {3, 21, 12, 1},
+  {3, 22, 11, 0},
+  {3, 27, 12, 0},
+  {4, 21, 7, 1},
+  {4, 24, 13, 0},
+  {4, 29, 11, 1},
+  {5, 1, 13, 1},
+  {5, 2, 9, 0},
+  {5, 9, 7, 0},
+  {5, 13, 13, 1},
+  {5, 14, 9, 0},
+  {5, 30, 13, 1},
+  {5, 26, 9, 0},
+  {6, 21, 9, 0},  /* the Highway Ramp */
+  {6, 30, 11, 0}, /* the Scrap Yard */
+};
+enum { TOWER_EXITS = sizeof(tower_exits) / sizeof(*tower_exits) };
+/* Exits on Kuwanger's outer face (column 6): screen row, girder row. */
+static const FaceExit face_exits[] = {{6, 7}, {2, 12}};
+
+/* After a Maverick: the side a boss room's entry leads out to, by stage. */
+static const uint8_t boss_return[MMX_METROID_STAGES] = {255, 34, 24, 50, 66, 26, 42, 255, 8, 255, 255, 255, 255};
+/* The room each native checkpoint stands in, by stage. */
+static const uint8_t checkpoint_room[9][4] = {{33, 34, 35, 255}, {30, 31, 32, 255}, {23, 25, 26, 255}, {16, 18, 36, 255}, {19, 20, 22, 255}, {27, 28, 29, 255}, {13, 14, 15, 255}, {8, 8, 8, 255}, {9, 11, 12, 255}};
+
+/* Waypoints: one in each tower and one at each region's mid-stage checkpoint. */
+static const MmxMetroidWaypoint waypoints[] = {
+  {7, 1, 0, 1624, 5552}, /* CENTRAL TOWER */
+  {7, 1, 1, 2920, 2992}, /* MIDDLE SPIRE */
+  {7, 1, 2, 3432, 1456}, /* NORTH SPIRE */
+  {7, 1, 3, 3960, 6352}, /* SOUTH SPIRE */
+  {7, 1, 4, 4472, 6608}, /* WEST SPIRE */
+  {7, 1, 5, 2424, 3536}, /* EAST TOWER */
+  {0, 1, 34, 3648, 400}, /* BROKEN OVERPASS */
+  {8, 1, 11, 4630, 944}, /* FROST RIDGE */
+  {2, 1, 25, 4544, 352}, /* THORN CANOPY */
+  {5, 1, 28, 3446, 672}, /* RUNWAY */
+  {1, 1, 31, 4138, 704}, /* SUNKEN WRECK */
+  {6, 1, 14, 3472, 848}, /* CONDUIT WORKS */
+  {3, 1, 18, 7968, 1376}, /* MINECART RUN */
+  {4, 1, 20, 4272, 384}, /* FURNACE LINE */
+  {7, 1, 41, 5096, 8128}, /* FAR WEST TOWER, on its base beside the radar; last, so saved waypoint bits keep their meaning */
+};
+enum { WAYPOINT_COUNT = sizeof(waypoints) / sizeof(*waypoints) };
+
+/* The mod's own pickups: the Maverick Radar, on the Far West Tower's base,
+ * west of the ladders that come down to it. */
+static const MmxMetroidUpgrade upgrades[] = {
+  {7, 41, 4920, 8128, "MAVERICK RADAR", "MAVERICKS SHOWN ON MAP"},
+};
+enum { UPGRADE_COUNT = sizeof(upgrades) / sizeof(*upgrades) };
+
+/* Where the radar marks each boss: the middle of a Maverick's boss room, the
+ * screen past its second shutter (object type 0, ID 7, subID bit 7); Storm
+ * Eagle's, which has no shutter, is the airship's top deck. Sigma's is the
+ * fortress door on Kuwanger's face. */
+static const MmxMetroidBoss bosses[] = {
+  {8, 8, 7808, 352, "PENGUIN"},
+  {6, 6, 7552, 832, "MANDRILL"},
+  {3, 3, 5248, 2624, "ARMADILLO"},
+  {4, 4, 7808, 608, "MAMMOTH"},
+  {7, 7, 1920, 48, "KUWANGER"},
+  {2, 2, 8064, 368, "CHAMELEON"},
+  {5, 5, 7040, 176, "EAGLE"},
+  {1, 1, 7552, 640, "OCTOPUS"},
+  {MMX_METROID_LOCK_ALL, 7, 1776, 680, "SIGMA"},
+};
+enum { BOSS_COUNT = sizeof(bosses) / sizeof(*bosses) };

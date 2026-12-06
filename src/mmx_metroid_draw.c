@@ -259,7 +259,14 @@ static void waypoint_hint(Canvas *c, const MmxMetroidState *s, int sx, int sy) {
 
 /* ------------------------------------------------------------- upgrades -- */
 
-static const uint32_t RADAR_RED = 0xFFFF4848u, SIGMA_PURPLE = 0xFFC060FFu;
+static const uint32_t RADAR_RED = 0xFFFF4848u, SIGMA_PURPLE = 0xFFC060FFu, ITEM_GOLD = 0xFFFFC840u;
+/* Items on the map: heart tanks pink, Sub Tanks green, armor cyan, the
+ * Hadouken orange. */
+static uint32_t item_color(unsigned kind) {
+  return kind == 1 ? 0xFFFF6090u : kind == 2 ? 0xFF90FF60u : kind == 3 ? 0xFF60E8FFu : 0xFFFFA040u;
+}
+/* A pickup's own color, for its notice and its square on the map. */
+static uint32_t upgrade_color(unsigned i) { return i == MMX_METROID_UPGRADE_ITEM_RADAR ? ITEM_GOLD : RADAR_RED; }
 static const int8_t sine16[16] = {0, 24, 45, 59, 64, 59, 45, 24, 0, -24, -45, -59, -64, -59, -45, -24}; /* x64 */
 /* The Maverick Radar: a scope bobbing over a steel plinth, its sweep turning
  * and lighting red blips as it passes them. */
@@ -291,21 +298,63 @@ static void radar_pickup(Canvas *c, int sx, int sy, unsigned t) {
     if (since < 6) rect(c, sx + blips[k][0], cy + blips[k][1], 2, 2, mix(RADAR_RED, screen, since * 40));
   }
 }
-/* The notice after a pickup: its name, then what it does. */
-static void upgrade_notice(Canvas *c, const MmxMetroidState *s) {
-  unsigned latest = 0;
-  for (unsigned i = 0; i < MmxMetroidUpgradeCount(); ++i) if (MmxMetroidUpgradeOwned(s, i)) latest = i;
+/* The Item Radar: a square scanner in a gold frame bobbing over a steel
+ * plinth. A scan line runs down its screen, and the blips it passes light in
+ * the colors the map gives the items. */
+static void item_radar_pickup(Canvas *c, int sx, int sy, unsigned t) {
+  uint32_t steel = 0xFF3C4660u, light = 0xFF8C98B4u, dark = 0xFF1C2230u, screen = 0xFF101828u, grid = 0xFF243858u;
+  unsigned phase = t % 64, pulse = phase < 32 ? phase : 63 - phase;
+  int cy = sy - 21 + (int)(pulse / 11) - 1;
+  rect(c, sx - 9, sy - 5, 18, 5, steel);
+  rect(c, sx - 9, sy - 5, 18, 1, light);
+  rect(c, sx - 9, sy - 1, 18, 1, dark);
+  blend(c, sx - 7, sy - 7, 14, 2, ITEM_GOLD, 50 + pulse * 3);
+  rect(c, sx - 1, cy - 12, 2, 3, steel);
+  rect(c, sx - 1, cy - 14, 2, 2, (t & 16) ? ITEM_GOLD : 0xFF705810u);
+  rect(c, sx - 9, cy - 9, 19, 18, dark);
+  rect(c, sx - 8, cy - 8, 17, 16, ITEM_GOLD);
+  rect(c, sx - 7, cy - 7, 15, 14, screen);
+  for (int k = -4; k <= 4; k += 4) {
+    rect(c, sx - 7, cy + k, 15, 1, grid);
+    rect(c, sx + k, cy - 7, 1, 14, grid);
+  }
+  int scan = (int)(t / 2 % 14); /* the screen's row the line is on */
+  blend(c, sx - 7, cy - 7 + scan, 15, 1, 0xFFFFF0A0u, 200);
+  if (scan) blend(c, sx - 7, cy - 8 + scan, 15, 1, ITEM_GOLD, 90);
+  static const int8_t blips[4][3] = {{-4, -4, 1}, {3, -2, 2}, {-2, 3, 3}, {4, 4, 4}}; /* x, y, item kind */
+  for (unsigned k = 0; k < 4; ++k) {
+    unsigned since = (unsigned)(scan - (blips[k][1] + 7) + 14) % 14;
+    if (since < 7) rect(c, sx + blips[k][0], cy + blips[k][1], 2, 2, mix(item_color((unsigned)blips[k][2]), screen, since * 32));
+  }
+}
+static void upgrade_pickup(Canvas *c, unsigned i, int sx, int sy, unsigned t) {
+  if (i == MMX_METROID_UPGRADE_ITEM_RADAR) item_radar_pickup(c, sx, sy, t);
+  else radar_pickup(c, sx, sy, t);
+}
+/* The notice after a pickup: its name, then what it does. The pickup is the
+ * one X just took: of those he owns, the one nearest him in this stage, or
+ * failing that the last in the table. */
+static void upgrade_notice(Canvas *c, const MmxMetroidState *s, const uint8_t *ram) {
+  unsigned latest = MMX_METROID_NONE, best = ~0u, stage = ram[0x1f7a];
+  int px = (int)word(ram, 0xbad);
+  for (unsigned i = 0; i < MmxMetroidUpgradeCount(); ++i) {
+    if (!MmxMetroidUpgradeOwned(s, i)) continue;
+    const MmxMetroidUpgrade *o = MmxMetroidUpgradeAt(i);
+    unsigned d = o->stage == stage ? (unsigned)abs(px - (int)o->x) : 1u << 20;
+    if (d <= best) { best = d; latest = i; }
+  }
   const MmxMetroidUpgrade *u = MmxMetroidUpgradeAt(latest);
   if (!u) return;
+  uint32_t col = upgrade_color(latest);
   unsigned left = s->upgrade_flash;
   unsigned alpha = left > 168 ? (180 - left) * 14 : left < 16 ? left * 11 : 170;
   size_t chars = strlen(u->name) > strlen(u->effect) ? strlen(u->name) : strlen(u->effect);
   int w = (int)chars * 8 + 16, cx = c->extra + 128, y = 46;
   blend(c, cx - w / 2, y - 5, w, 27, 0xFF000000u, alpha);
   if (alpha < 100) return;
-  rect(c, cx - w / 2, y - 5, w, 1, RADAR_RED);
-  rect(c, cx - w / 2, y + 21, w, 1, RADAR_RED);
-  text_center(c, cx, y, u->name, left > 120 && (left & 8) ? 0xFFFFFFFFu : RADAR_RED);
+  rect(c, cx - w / 2, y - 5, w, 1, col);
+  rect(c, cx - w / 2, y + 21, w, 1, col);
+  text_center(c, cx, y, u->name, left > 120 && (left & 8) ? 0xFFFFFFFFu : col);
   text_center(c, cx, y + 11, u->effect, 0xFFE0E0E0u);
 }
 
@@ -333,9 +382,9 @@ static void world_overlay(Canvas *c, const MmxMetroidState *s, const uint8_t *ra
     if (u->stage != stage || MmxMetroidUpgradeOwned(s, i)) continue;
     int sx = (int)u->x - camx + c->extra, sy = (int)u->floor - camy;
     if (sx < -16 || sx > c->w + 16 || sy < -8 || sy > c->h + 40) continue;
-    radar_pickup(c, sx, sy, tick);
+    upgrade_pickup(c, i, sx, sy, tick);
   }
-  if (s->upgrade_flash && ram[0xd3] == 4) upgrade_notice(c, s);
+  if (s->upgrade_flash && ram[0xd3] == 4) upgrade_notice(c, s, ram);
   if (s->near_seam != MMX_METROID_NONE && ram[0xd3] == 4) {
     const MmxMetroidSide *d = side_at(s->near_seam);
     if (d->stage == stage && d->room == s->room) seam_hint(c, s, ram, s->near_seam, barrier_x(d) - camx + c->extra, (int)d->floor - camy);
@@ -404,9 +453,6 @@ bool MmxMetroidScreenExists(unsigned stage, unsigned x, unsigned y) {
         MmxMetroidRoomScreen(i, x, y)) return true;
   return false;
 }
-static uint32_t item_color(unsigned kind) {
-  return kind == 1 ? 0xFFFF6090u : kind == 2 ? 0xFF90FF60u : kind == 3 ? 0xFF60E8FFu : 0xFFFFA040u;
-}
 /* View in world pixels / 16; scale: map pixels per 16 world-16 units. */
 typedef struct MapView { int x0, y0, w, h, scale, cx16, cy16; } MapView;
 static int floordiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
@@ -448,6 +494,18 @@ static bool label_free(const Label *placed, unsigned n, int x, int y, int w) {
 /* With the radar, each boss left: a ringed red mark with a face, pinging;
  * Sigma's in purple. The ring tells it from an item's square. */
 static bool radar_on(const MmxMetroidState *s) { return MmxMetroidUpgradeOwned(s, MMX_METROID_UPGRADE_RADAR); }
+/* With the Item Radar, every item left shows, in rooms not yet entered too. */
+static bool items_on(const MmxMetroidState *s) { return MmxMetroidUpgradeOwned(s, MMX_METROID_UPGRADE_ITEM_RADAR); }
+bool MmxMetroidMapShowsPickup(const MmxMetroidState *s, unsigned stage, unsigned x, unsigned y) {
+  return MmxMetroidRevealMap() || items_on(s) || MmxMetroidVisited(s, stage, x >> 8, y >> 8);
+}
+/* Grows the world view's frame (world pixels / 16) to take in a mark. */
+static void frame_mark(int *minx, int *miny, int *maxx, int *maxy, int x, int y) {
+  if (x - 16 < *minx) *minx = x - 16;
+  if (y - 16 < *miny) *miny = y - 16;
+  if (x + 16 > *maxx) *maxx = x + 16;
+  if (y + 16 > *maxy) *maxy = y + 16;
+}
 static void boss_marker(Canvas *c, int x, int y, bool big, uint32_t col, unsigned t) {
   int r = big ? 3 : 2;
   unsigned ping = t % 40;
@@ -469,7 +527,8 @@ static void map_screen(Canvas *c, const MmxMetroidState *s, const uint8_t *ram, 
   unsigned count = MmxMetroidRoomCount() < MAX_ROOMS ? MmxMetroidRoomCount() : MAX_ROOMS;
   int minx = 1 << 20, miny = 1 << 20, maxx = -(1 << 20), maxy = -(1 << 20);
   /* The world view frames the rooms entered so far; it grows as X
-   * explores. With the radar it frames the bosses left too. */
+   * explores. With the radar it frames the bosses left too, and with the
+   * Item Radar the items left. */
   for (unsigned i = 0; i < count; ++i) {
     const MmxMetroidRoom *m = MmxMetroidRoomAt(i);
     entered[i] = room_entered(s, i);
@@ -493,11 +552,22 @@ static void map_screen(Canvas *c, const MmxMetroidState *s, const uint8_t *ram, 
     int wx, wy;
     world_of(b->stage, b->x, b->y, MMX_METROID_NONE, &wx, &wy);
     marks[nmarks].x = wx / 16; marks[nmarks].y = wy / 16; marks[nmarks].b = b;
-    int x = marks[nmarks++].x, y = wy / 16;
-    if (x - 16 < minx) minx = x - 16;
-    if (y - 16 < miny) miny = y - 16;
-    if (x + 16 > maxx) maxx = x + 16;
-    if (y + 16 > maxy) maxy = y + 16;
+    frame_mark(&minx, &miny, &maxx, &maxy, marks[nmarks].x, marks[nmarks].y);
+    ++nmarks;
+  }
+  for (unsigned i = 0; items_on(s) && i < MmxMetroidItemCount(); ++i) {
+    const MmxMetroidItem *t = MmxMetroidItemAt(i);
+    if (MmxMetroidItemOwned(ram, t)) continue;
+    int wx, wy;
+    world_of(t->stage, t->x, t->y, MMX_METROID_NONE, &wx, &wy);
+    frame_mark(&minx, &miny, &maxx, &maxy, wx / 16, wy / 16);
+  }
+  for (unsigned i = 0; items_on(s) && i < MmxMetroidUpgradeCount(); ++i) {
+    const MmxMetroidUpgrade *u = MmxMetroidUpgradeAt(i);
+    if (MmxMetroidUpgradeOwned(s, i)) continue;
+    int wx, wy;
+    world_of(u->stage, u->x, u->floor - 16u, u->room, &wx, &wy);
+    frame_mark(&minx, &miny, &maxx, &maxy, wx / 16, wy / 16);
   }
   if (minx > maxx) { minx = 96; maxx = 112; miny = 176; maxy = 512; }
   MapView v = {4, 20, c->w - 8, map_h, 0, s->map_x, s->map_y};
@@ -583,7 +653,7 @@ static void map_screen(Canvas *c, const MmxMetroidState *s, const uint8_t *ram, 
   for (unsigned i = 0; i < MmxMetroidItemCount(); ++i) {
     const MmxMetroidItem *t = MmxMetroidItemAt(i);
     if (MmxMetroidItemOwned(ram, t)) continue;
-    if (!MmxMetroidRevealMap() && !MmxMetroidVisited(s, t->stage, t->x >> 8, t->y >> 8)) continue;
+    if (!MmxMetroidMapShowsPickup(s, t->stage, t->x, t->y)) continue;
     if (!(tick & 8)) continue;
     int wx, wy;
     world_of(t->stage, t->x, t->y, MMX_METROID_NONE, &wx, &wy);
@@ -591,15 +661,16 @@ static void map_screen(Canvas *c, const MmxMetroidState *s, const uint8_t *ram, 
     int r = big ? 2 : 1;
     rect(c, x - r, y - r, 2 * r + (big ? 1 : 0), 2 * r + (big ? 1 : 0), item_color(t->kind));
   }
-  /* The mod's pickups not yet taken, like the items: once seen, blinking. */
+  /* The mod's pickups not yet taken, like the items: blinking, in their own
+   * color. */
   for (unsigned i = 0; i < MmxMetroidUpgradeCount(); ++i) {
     const MmxMetroidUpgrade *u = MmxMetroidUpgradeAt(i);
     if (MmxMetroidUpgradeOwned(s, i) || !(tick & 8)) continue;
-    if (!MmxMetroidRevealMap() && !MmxMetroidVisited(s, u->stage, u->x >> 8, (unsigned)(u->floor - 16) >> 8)) continue;
+    if (!MmxMetroidMapShowsPickup(s, u->stage, u->x, u->floor - 16u)) continue;
     int wx, wy;
     world_of(u->stage, u->x, u->floor - 16u, u->room, &wx, &wy);
     int x = map_px(&v, wx / 16), y = map_py(&v, wy / 16), r = big ? 2 : 1;
-    rect(c, x - r, y - r, 2 * r + (big ? 1 : 0), 2 * r + (big ? 1 : 0), RADAR_RED);
+    rect(c, x - r, y - r, 2 * r + (big ? 1 : 0), 2 * r + (big ? 1 : 0), upgrade_color(i));
     if (big) pset(c, x, y, 0xFFFFFFFFu);
   }
   /* The radar's marks, over unexplored rooms as much as explored ones. */

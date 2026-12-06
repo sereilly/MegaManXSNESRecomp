@@ -13,8 +13,9 @@ one in each tower, one in the Sky Tower and one in each of eight regions, let
 X warp between those he has found. Barriers that only one Maverick's weapon can break seal parts of
 the labyrinth, so each boss you defeat opens more of it. The eight heart tanks,
 four Sub Tanks, four armor capsules and the Hadouken capsule stay where the
-original game hid them. The mod adds one pickup of its own, the **Maverick
-Radar**, which marks the bosses still to beat on the map.
+original game hid them. The mod adds two pickups of its own: the **Maverick
+Radar**, which marks the bosses still to beat on the map, and the **Item
+Radar**, which shows every item still to collect.
 
 The mod is single-player. Boss Rush takes precedence when both are enabled.
 
@@ -40,6 +41,10 @@ The mod is single-player. Boss Rush takes precedence when both are enabled.
   Walk into it to take it. From then on the map marks every Maverick you have
   not yet defeated, in rooms you have not explored as well (see
   [Maverick Radar](#maverick-radar)).
+- **Item Radar.** A scanner on the sandy rise at the west end of the Sunken
+  Wreck, a few steps from the door from the Shallows. Walk into it to take
+  it. From then on the map shows every item you have not collected, in rooms
+  you have not explored as well (see [Item Radar](#item-radar)).
 - **Barriers.** A sealed door shows its barrier and stops X short of it. The
   label says what is needed: **USE FIRE WAVE** once you own the weapon,
   **NEEDS A NEW POWER** before that. Shoot the barrier with the matching
@@ -138,10 +143,11 @@ enter it. Explored screens light up,
 and X's current screen blinks. Doors are bars on the line where two rooms meet,
 standing on the floor and as tall as the doorway. They are white when open and
 in their barrier's color while sealed. Uncollected items blink
-once you have seen their screen. Waypoints are diamonds: bright once found,
+once you have seen their screen, or everywhere once you have the Item Radar. Waypoints are diamonds: bright once found,
 dim when their screen has been seen but the pad has not. With the Maverick
 Radar, a ringed red mark shows each Maverick still to beat, and the world view
-widens to take them all in. The zoomed view names the rooms in view and the
+widens to take them all in; with the Item Radar it widens to take in the
+items left too. The zoomed view names the rooms in view and the
 Mavericks the radar marks. The header shows the current room and play time.
 The footer shows bosses defeated and items collected.
 
@@ -150,7 +156,7 @@ fortress door on Kuwanger's face, and each later stage begins beside the end
 of the one before, so the four climb to the east like a staircase.
 
 The mod's **Reveal the whole map** option shows every room, item and waypoint,
-and where the radar lies, from the start. It does not mark the bosses; only
+and where the two radars lie, from the start. It does not mark the bosses; only
 the radar does.
 
 ![Zoomed map around the Central Tower](screenshots/metroidvania-map-zoom.png)
@@ -185,6 +191,32 @@ the save keeps it like the waypoints.
 ![Taking it](screenshots/metroidvania-radar-taken.png)
 
 ![The map with the radar: seven Mavericks left](screenshots/metroidvania-radar-map.png)
+
+## Item Radar
+
+The Item Radar is a square scanner in a gold frame, bobbing over a steel
+plinth on the sandy rise in the Sunken Wreck's westmost screen. Walk east
+from the door from the Shallows and up the rise to take it, or west from the
+Sunken Wreck's waypoint: wall-kick up the west side of the dip just west of
+the pad, then carry on over the seabed. **ITEM RADAR** shows at the top of the
+screen. The Sunken Wreck is past the Shallows'
+debris barrier, so the radar needs Storm Tornado.
+
+From then on the map shows every item you have not collected: heart tanks,
+Sub Tanks, armor capsules and the Hadouken capsule, each as a blinking square
+in its color, and the Maverick Radar if it is still to take. They show over
+rooms you have never entered, and the world view widens to take them all in.
+An item goes from the map when you collect it.
+
+Before you take it, the Item Radar blinks gold on the map like an item once
+you have seen its screen. Like the Maverick Radar, it is not counted among the
+items in the map's footer, and the save keeps it.
+
+![The Item Radar on the Sunken Wreck's rise](screenshots/metroidvania-item-radar.png)
+
+![Taking it](screenshots/metroidvania-item-radar-taken.png)
+
+![The map with the Item Radar: every item left](screenshots/metroidvania-item-radar-map.png)
 
 ## World
 
@@ -248,6 +280,17 @@ Rolling Shield breaks the boulder at the West Spire, and Chameleon Sting the
 laser grid at the Far West Tower. The Mammoth Foundry, Flame Mammoth's own
 room, is reached only past the boulder from the Central Tower.
 
+The Octopus Deep's heart tank lies in the Utuboros den under the seabed, and
+the only way in is the original stage's. At the east end of the Sunken Wreck,
+shoot down the Cruiziler, the giant whale mechaniloid, and it sinks through the
+seabed and leaves a shaft. Drop down the shaft and walk east into the den. The
+camera follows you out of the Sunken Wreck. Utuboros guards the den, and spike
+pits break up its floor. To leave, wall-kick up the shaft's east wall. Its top
+is the ledge in front of the Sunken Wreck's east door. If that door is still
+sealed, its debris barrier keeps X off the ledge: shoot the barrier with Storm
+Tornado during a kick near the top. The seabed is whole again whenever the
+stage reloads, so the Cruiziler has to be shot down on every visit.
+
 ![A sealed fire barrier](screenshots/metroidvania-sealed.png)
 
 ![Rolling Shield breaking the boulder](screenshots/metroidvania-barrier-break.png)
@@ -258,7 +301,7 @@ room, is reached only past the boulder from the Central Tower.
 
 Progress saves automatically to `mmx-metroidvania.sav` beside the executable
 whenever it changes: weapons, items, broken barriers, waypoints found, the
-Maverick Radar, the last door X came in by and explored screens. With a save present, **GAME START** offers
+two radars, the last door X came in by and explored screens. With a save present, **GAME START** offers
 **CONTINUE**, which shows bosses, items and play time, or **NEW GAME**.
 Starting a new game keeps the previous file as `mmx-metroidvania.sav.bak`.
 CONTINUE returns to the last door X came in by (or waypoint he warped to).
@@ -306,6 +349,11 @@ nor written, and every session starts a new game.
   original stage, the shaft at the Minecart Run's east end drops X into the
   Depths, which the game places 30 screens to the west. On the map the two
   rooms sit apart.
+- The Utuboros den is reached from the Sunken Wreck without a door, through
+  the shaft the sunken Cruiziler opens (see [World](#world)). The den lies
+  under the Octopus Deep, so below the seabed the camera follows X across the
+  two rooms' edge instead of stopping at it. Walking back west into the shaft,
+  the view jumps once to the Sunken Wreck's camera.
 - Passwords play no part; the password screen is skipped.
 - As in the original game, the Escape Unit is not available in the fortress.
 
@@ -314,9 +362,10 @@ nor written, and every session starts a new game.
 The mode lives in these files:
 
 - `src/mmx_metroid.c`: tower construction, doors, waypoints and the warp
-  menu, the radar pickup, arrivals, game-flow hooks and the save file.
+  menu, the radar pickups, arrivals, game-flow hooks and the save file.
 - `src/mmx_metroid_world.inc`: the world as data: rooms, the seams that join
-  them, the towers, the waypoints, the radar and where it marks each boss,
+  them, the towers, the waypoints, the two radars and where the Maverick
+  Radar marks each boss,
   where each boss returns X, which room each checkpoint lies in and the
   screens the map leaves out. It was
   produced by a layout script during development. The script is not in the
@@ -324,8 +373,8 @@ The mode lives in these files:
   hand after it. New rooms, seams and waypoints go at the end of their
   tables, after the fortress's, because saves and snapshots record their
   numbers.
-- `src/mmx_metroid_draw.c`: barriers, waypoint pads, the radar and its
-  notice, hints, room titles, the map with the radar's marks, the warp menu
+- `src/mmx_metroid_draw.c`: barriers, waypoint pads, the radars and their
+  notices, hints, room titles, the map with the radars' marks, the warp menu
   and the prompt, drawn as a renderer overlay.
 - `src/mods/mmx_metroid_plugin.c`.
 
@@ -391,11 +440,29 @@ camera to the current room (or to a tower's column), watches for seams, and,
 on the frame X dies, picks the door or checkpoint he will restart at. The
 room clamp always works from the stage's own borders, not from its last
 clamped values, so camera ranges the game sets for a warp, such as the
-Mine's drop, still reach the room X lands in.
+Mine's drop, still reach the room X lands in. A passage (`passages` in
+`mmx_metroid_world.inc`) is a rectangle of native ground that runs from one
+room into the next below their doors, such as the Utuboros den. While X is in
+one, no room clamp applies: the stage's left and right borders are widened to
+the passage's edges, and its own camera zones still act. The widened borders
+are ones the stage could have set, so leaving the passage needs no restore.
 
-Snapshots carry `MmxMetroidState` in the MMX chunk (version 28). The radar
-lives in two bytes that were spare at its end, so its size and the chunk
-version are unchanged; the save file keeps it in a word that was reserved.
+Some of the stages' own checkpoints hold the camera away from part of the
+room they stand in, where in the original game X had no reason to go back.
+Launch Octopus's mid-stage checkpoint holds the left border at x 4032, and no
+camera zone in the Sunken Wreck moves it back, so a warp to that room's pad,
+an arrival at its east door or a restart at the checkpoint left X unable to
+walk west of it, to the Item Radar and the door to the Shallows.
+`checkpoint_cams` in `mmx_metroid_world.inc` gives such a checkpoint the
+borders to load with instead, on every load and respawn that uses it; the
+room clamp then cuts them to the room. Boss-door checkpoints keep their own:
+they hold X in front of the boss door, as in the original game.
+
+Snapshots carry `MmxMetroidState` in the MMX chunk (version 28). The radars
+live in two bytes that were spare at its end, one bit each in its `upgrades`
+byte, so its size and the chunk version are unchanged; the save file keeps
+them in a word that was reserved. New pickups go at the end of `upgrades` in
+`mmx_metroid_world.inc`, so saved bits keep their meaning.
 
 ROM-backed checks: build `mmx_state_tests` and run it from an empty directory
 with `SNESRECOMP_APU_MASTER_CLOCK=1 MMX_METROIDVANIA_SAVE_DIR=.` and
@@ -411,9 +478,20 @@ with `SNESRECOMP_APU_MASTER_CLOCK=1 MMX_METROIDVANIA_SAVE_DIR=.` and
 - the graphics sets loaded by arrivals at seven doors
 - the East Tower's ladders from its lowest door to its highest
 - the Mine's drop from the Minecart Run into the Armadillo Depths
+- the Octopus Deep's heart tank: the Cruiziler shot down and sinking through
+  the seabed, the drop down its shaft, the walk east into the Utuboros den
+  with the camera following, the heart taken, and the climb back out with a
+  Storm Tornado breaking the Sunken Wreck's east barrier from the shaft
 - taking the Maverick Radar on the Far West Tower's base, that every boss it
   marks lies on a screen of the map and that it marks only the Mavericks left,
   the map with its marks, and the tower's ladders from the base to its top door
+- the Sunken Wreck's west end: the camera reaching it after an arrival at the
+  east door, a warp to the pad and a restart at the mid-stage checkpoint, the
+  walk west from the pad to the Item Radar and on into the Shallows, and the
+  walk back west after the restart
+- taking the Item Radar, that an item on a screen X has not seen shows on the
+  map only once he has it, that every item lies on a screen of the map, and
+  the map with the items
 - finding a waypoint, the warp menu and its two columns, a warp to each of the 16 waypoints,
   a death after a warp and a death on the Sky Tower's pad, and walking from
   the face's Jungle door through the doorway to that pad
@@ -423,7 +501,7 @@ with `SNESRECOMP_APU_MASTER_CLOCK=1 MMX_METROIDVANIA_SAVE_DIR=.` and
 - a boss return with the fortress reveal
 
 A second run with `MMX_METROID_TEST=continue` in the same directory checks the
-continue prompt, the waypoints and the radar restored and the fortress seam in both
+continue prompt, the waypoints and both radars restored and the fortress seam in both
 directions. Add `MT_SAVE_V3=1` to it to first rewrite the save in the format
 from before waypoints and check that it still continues. Add `MT_MAP_DEMO=1`
 to the first run for map and warp menu screenshots with most of the labyrinth

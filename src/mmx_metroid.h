@@ -12,7 +12,8 @@
  * seal seams. Waypoint pads, one in each tower and one in each region, warp
  * X between those he has found. A host-drawn map records explored screens;
  * the Maverick Radar, a pickup at the foot of the Far West Tower, marks the
- * bosses left on it. All state that affects the guest lives in MmxMetroidState, which snapshots
+ * bosses left on it, and the Item Radar, at the west end of the Sunken Wreck,
+ * the items left. All state that affects the guest lives in MmxMetroidState, which snapshots
  * carry. */
 
 enum {
@@ -136,7 +137,10 @@ typedef struct MmxMetroidUpgrade {
   uint16_t x, floor;
   const char *name, *effect; /* the notice shown on pickup */
 } MmxMetroidUpgrade;
-enum { MMX_METROID_UPGRADE_RADAR = 0 }; /* the Maverick Radar: the map marks the bosses left */
+enum {
+  MMX_METROID_UPGRADE_RADAR = 0,      /* the Maverick Radar: the map marks the bosses left */
+  MMX_METROID_UPGRADE_ITEM_RADAR = 1, /* the Item Radar: the map shows every item left, seen or not */
+};
 /* A boss the radar marks on the map, at its boss room (stage pixels).
  * weapon: the Maverick's weapon number, which defeating it awards; for
  * Sigma, MMX_METROID_LOCK_ALL: marked at the fortress door once all eight
@@ -176,6 +180,10 @@ bool MmxMetroidItemOwned(const uint8_t *ram, const MmxMetroidItem *item);
 unsigned MmxMetroidUpgradeCount(void);
 const MmxMetroidUpgrade *MmxMetroidUpgradeAt(unsigned index);
 bool MmxMetroidUpgradeOwned(const MmxMetroidState *s, unsigned index);
+/* Whether the map shows a pickup at a stage position (an item, or a pickup of
+ * the mod's own): with the Reveal option or the Item Radar always, otherwise
+ * once X has seen its screen. */
+bool MmxMetroidMapShowsPickup(const MmxMetroidState *s, unsigned stage, unsigned x, unsigned y);
 unsigned MmxMetroidBossCount(void);
 const MmxMetroidBoss *MmxMetroidBossAt(unsigned index);
 /* Whether the radar marks the boss now: a Maverick not yet defeated, or

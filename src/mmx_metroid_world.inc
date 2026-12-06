@@ -77,7 +77,9 @@ static const MmxMetroidSeam seams[] = {
   {{SIDE(7, 1, 5, +1, 2560, 2416, 0, 0, 0, 0), SIDE(5, 1, 29, -1, 4608, 224, 0, 6400, 0, 287)}, 2, 128}, /* S5-E3 */
   {{SIDE(7, 1, 1, +1, 3072, 2992, 0, 0, 0, 0), SIDE(1, 0, 30, -1, 0, 432, 16, 6912, 287, 287)}, 5, 128}, /* S1-O1 */
   {{SIDE(1, 0, 30, +1, 3584, 592, 16, 6912, 287, 543), SIDE(1, 0, 31, -1, 3584, 592, 16, 6912, 287, 543)}, 0, 128}, /* O1-O2 */
-  {{SIDE(1, 1, 31, +1, 5632, 704, 4032, 6912, 287, 543), SIDE(7, 1, 5, -1, 2304, 3536, 0, 0, 0, 0)}, 5, 48}, /* O2-S5 */
+  /* Not checkpoint 1's left border (4032), which would hold X east of it:
+   * see checkpoint_cams. */
+  {{SIDE(1, 1, 31, +1, 5632, 704, 16, 6912, 287, 543), SIDE(7, 1, 5, -1, 2304, 3536, 0, 0, 0, 0)}, 5, 48}, /* O2-S5 */
   {{SIDE(7, 1, 5, +1, 2560, 3728, 0, 0, 0, 0), SIDE(1, 1, 32, -1, 5632, 704, 4032, 6912, 287, 543)}, 5, 128}, /* S5-O3 */
   {{SIDE(7, 1, 0, +1, 1792, 5552, 0, 0, 0, 0), SIDE(6, 0, 13, -1, 0, 928, 0, 2816, 512, 768)}, 8, 112}, /* CT-M1 */
   {{SIDE(6, 0, 13, +1, 2560, 672, 0, 2816, 512, 512), SIDE(6, 0, 14, -1, 2560, 672, 0, 2816, 512, 512)}, 0, 128}, /* M1-M2 */
@@ -152,6 +154,39 @@ static const FaceExit face_exits[] = {{6, 7, 0}, {2, 12, 11}};
 
 /* After a Maverick: the side a boss room's entry leads out to, by stage. */
 static const uint8_t boss_return[MMX_METROID_STAGES] = {255, 34, 24, 50, 66, 26, 42, 255, 8, 255, 255, 255, 255};
+/* Passages: native ground below a stage's doors that runs from one room into
+ * the next. There no room's camera clamp applies: the stage's own borders
+ * hold, widened left and right to the passage's edges.
+ * Shot down, Launch Octopus's Cruiziler sinks through the seabed of the
+ * Sunken Wreck at its east end and opens a shaft into the Utuboros den under
+ * the Octopus Deep. The heart tank lies at the den's far end, and nothing
+ * else leads in. A room's camera would stop at the room's edge, holding X in
+ * the shaft. A seam cannot join the two either: the hole closes when the
+ * stage reloads. Stage, then the rectangle in stage pixels. */
+static const Passage passages[] = {
+  /* The den, from the foot of the shaft's east wall. X climbs that wall to
+   * the seabed (the west wall's top is a spike pit), so the shaft itself keeps
+   * the Sunken Wreck's camera, which shows all of it. The wall's top is the
+   * ledge before the Sunken Wreck's east door: while that door is sealed, its
+   * barrier holds X off the ledge until he shoots it from the shaft. */
+  {1, 5600, 768, 6400, 1280},
+};
+enum { PASSAGE_COUNT = sizeof(passages) / sizeof(*passages) };
+
+/* Native checkpoints whose own camera borders shut off part of the room they
+ * stand in, where nothing in the stage moves those borders back, and the
+ * borders every load and respawn at them takes instead (left, right, top,
+ * bottom). Launch Octopus's mid-stage checkpoint (x 4160) holds the left
+ * border at 4032, so a restart there could not go back; no camera zone in the
+ * Sunken Wreck sets the left border, and the room reaches west to 3584, where
+ * the door to the Shallows and the Item Radar are. Its waypoint uses this
+ * checkpoint, as do deaths past it. The room clamp cuts these borders to the
+ * room. */
+static const struct { uint8_t stage, cp; uint16_t cam[4]; } checkpoint_cams[] = {
+  {1, 1, {16, 6912, 287, 543}}, /* the Sunken Wreck, as the Shallows' door has it */
+};
+enum { CHECKPOINT_CAMS = sizeof(checkpoint_cams) / sizeof(*checkpoint_cams) };
+
 /* The room each native checkpoint stands in, by stage. */
 static const uint8_t checkpoint_room[9][4] = {{33, 34, 35, 255}, {30, 31, 32, 255}, {23, 25, 26, 255}, {16, 18, 36, 255}, {19, 20, 22, 255}, {27, 28, 29, 255}, {13, 14, 15, 255}, {8, 8, 8, 255}, {9, 11, 12, 255}};
 
@@ -184,9 +219,13 @@ static const MmxMetroidWaypoint waypoints[] = {
 enum { WAYPOINT_COUNT = sizeof(waypoints) / sizeof(*waypoints) };
 
 /* The mod's own pickups: the Maverick Radar, on the Far West Tower's base,
- * west of the ladders that come down to it. */
+ * west of the ladders that come down to it; the Item Radar, on the sandy rise
+ * in the Sunken Wreck's westmost screen, a few steps east of the door from
+ * the Shallows (the rise's top is flat from x 3648 to 3711). New ones go
+ * last, so saved upgrade bits keep their meaning. */
 static const MmxMetroidUpgrade upgrades[] = {
   {7, 41, 4920, 8128, "MAVERICK RADAR", "MAVERICKS SHOWN ON MAP"},
+  {1, 31, 3680, 576, "ITEM RADAR", "ITEMS SHOWN ON MAP"},
 };
 enum { UPGRADE_COUNT = sizeof(upgrades) / sizeof(*upgrades) };
 
@@ -215,12 +254,14 @@ enum { BOSS_COUNT = sizeof(bosses) / sizeof(*bosses) };
  * shaft beside it lies behind a one-way camera trigger (zone 7 sets the left
  * border to the face's column and nothing sets it back). Found by filling
  * each room's open space, two metatiles tall, from its doors, checkpoints,
- * waypoints, items and boss; the middle of Storm Eagle's airship, which X
- * reaches across empty sky on its platforms, is kept. Stage, layout row,
+ * waypoints, items and boss. Two areas are kept: the middle of Storm Eagle's
+ * airship, which X reaches across empty sky on its platforms, and the
+ * Cruiziler's shaft below the Sunken Wreck (see passages), whose seabed is
+ * still whole when the stage loads. Stage, layout row,
  * then a bit per layout column. */
 static const struct { uint8_t stage, row; uint32_t columns; } hidden_screens[] = {
-  { 1,  3, 0x03300000u},
-  { 1,  4, 0x00300000u},
+  { 1,  3, 0x03100000u},
+  { 1,  4, 0x00100000u},
   { 2,  1, 0x00000080u},
   { 2,  2, 0x000E0000u},
   { 2,  3, 0x00080090u},

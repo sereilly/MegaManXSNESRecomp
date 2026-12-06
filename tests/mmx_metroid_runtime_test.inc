@@ -1,8 +1,10 @@
 /* ROM-backed checks for Metroidvania mode: a new game in the Central Tower,
  * every seam of the room labyrinth crossed both ways, climbing the towers,
- * the Mine's drop between two of its rooms, sealed barriers, the Maverick
- * Radar, the map from play and from the pause menu, snapshots, saves, deaths
- * in a tower and in a room, and the boss return. */
+ * the Mine's drop between two of its rooms, the Cruiziler's shaft from the
+ * Sunken Wreck down into the den under the Octopus Deep, sealed barriers, the
+ * Maverick Radar and the Item Radar, the map from play and from the pause
+ * menu, snapshots, saves,
+ * deaths in a tower and in a room, and the boss return. */
 #include "mmx_metroid.h"
 static MmxMetroidState mt_state(void) { return MmxMetroidGetState(); }
 static bool mt_playing(void) {
@@ -68,27 +70,48 @@ static unsigned mt_tile(unsigned x, unsigned y) {
   unsigned a = 0x2000 + screen * 512 + (((y >> 4) & 15) * 16 + ((x >> 4) & 15)) * 2;
   return g_ram[a] | g_ram[a + 1] << 8;
 }
-/* A door's opening in the loaded stage: the space above its floor, over the
- * two metatile columns inside the seam line, up to the first solid metatile
- * (collision class $30 and up, from $86:8EE0 + stage*3; water and ladders
- * are lower), at most 128. -1 without a ROM. */
-static int mt_opening(const MmxMetroidSide *d) {
+/* Whether the loaded stage's metatile at a level position is solid:
+ * collision class $30 and up, from $86:8EE0 + stage*3 (water and ladders are
+ * lower). -1 without a ROM. */
+static int mt_solid(unsigned stage, unsigned x, unsigned y) {
   size_t n = 0;
   const uint8_t *rom = MmxMetroidRom(&n);
-  size_t dir = 0x30ee0 + d->stage * 3u;
+  size_t dir = 0x30ee0 + stage * 3u;
   if (!rom || dir + 3 > n) return -1;
   uint32_t table = rom[dir] | rom[dir + 1] << 8 | (uint32_t)rom[dir + 2] << 16;
-  size_t classes = ((table >> 16) & 0x7f) * 0x8000u + (table & 0x7fff);
+  size_t at = ((table >> 16) & 0x7f) * 0x8000u + (table & 0x7fff) + mt_tile(x, y);
+  return at < n && (rom[at] & 63) >= 0x30;
+}
+/* A door's opening in the loaded stage: the space above its floor, over the
+ * two metatile columns inside the seam line, up to the first solid metatile,
+ * at most 128. -1 without a ROM. */
+static int mt_opening(const MmxMetroidSide *d) {
   int h = 128;
   for (int k = 0; k < 2; ++k) {
     unsigned x = d->dir > 0 ? d->x - 8u - 16u * k : d->x + 8u + 16u * k;
     for (int up = 16; up <= h; up += 16) {
-      size_t at = classes + mt_tile(x, (unsigned)((int)d->floor - up + 8));
-      if (at < n && (rom[at] & 63) >= 0x30) { h = up - 16; break; }
+      int solid = mt_solid(d->stage, x, (unsigned)((int)d->floor - up + 8));
+      if (solid < 0) return -1;
+      if (solid) { h = up - 16; break; }
     }
   }
   return h;
 }
+/* A frame of play with X invulnerable, as during a charged Storm Tornado
+ * ($0BD8 bit 7): enemies can't knock him off a route. */
+static void mt_frame_safe(uint16_t pad) { g_ram[0xbd8] |= 0x80; frame(pad); }
+/* Through the Sunken Wreck's west end: jump in short bursts, which climbs a
+ * wall by kicks. West, until X is over the pit's west wall (x 3904..3935),
+ * then walk; east, all the way (the pit's east side is a 32 px step). */
+static uint16_t mt_west_kick(int t) {
+  return (uint16_t)(SNES_PAD_LEFT | (mv_word(0xbad) > 3890 && t % 16 < 6 ? SNES_PAD_B : 0));
+}
+static uint16_t mt_east_kick(int t) { return (uint16_t)(SNES_PAD_RIGHT | (t % 16 < 6 ? SNES_PAD_B : 0)); }
+/* Remove every enemy, as an arrival removes those on its spot ($0E68 slots,
+ * +0 active); the spawner brings each back when the camera next passes its
+ * place. For walks an enemy would hold up: the Sunken Wreck's puffer fish
+ * inhales X, pulling him toward it. */
+static void mt_clear_enemies(void) { for (unsigned e = 0xe68; e < 0xe68 + 15 * 0x40; e += 0x40) g_ram[e] = 0; }
 /* Climb a tower by its ladders, as a player would: from the girder X stands
  * on, walk to a ladder that comes down onto it and climb, until X stands on
  * the floor at `floor` or higher. */
@@ -174,12 +197,43 @@ static bool mt_door_ok(unsigned index, char *why, size_t n) {
   }
   return true;
 }
+/* Enemy slots ($0E68, 15 of 0x40 bytes: +0 active, +1 state, +2 substate,
+ * +5 x, +8 y, +0A event ID, +27 HP). The slot of the first live event with
+ * this ID, or 0. */
+static unsigned mt_event_slot(unsigned id) {
+  for (unsigned e = 0xe68; e < 0xe68 + 15 * 0x40; e += 0x40)
+    if (g_ram[e] && g_ram[e + 10] == id) return e;
+  return 0;
+}
+/* Shoot an event down at once: its HP to 0 and its state to the one its own
+ * hit check enters on the fatal hit (state 4, substates 0, as $82:D5E9 does
+ * for the Cruiziler and $82:BE84 for Utuboros's head). */
+static bool mt_kill_event(unsigned id) {
+  unsigned e = mt_event_slot(id);
+  if (!e) return false;
+  g_ram[e + 1] = 4; g_ram[e + 2] = 0; g_ram[e + 3] = 0; g_ram[e + 0x27] = 0;
+  return true;
+}
+/* Probe: kill every event whose ID is in MT_KILL, a comma-separated hex list. */
+static void mt_kill_listed(void) {
+  for (const char *p = getenv("MT_KILL"); p && *p;) {
+    char *end = NULL;
+    unsigned id = (unsigned)strtoul(p, &end, 16);
+    if (end == p) break;
+    mt_kill_event(id);
+    p = *end == ',' ? end + 1 : end;
+  }
+}
 static void mt_run_script(const char *sp, const char *prefix, unsigned every) {
   unsigned t = 0, left = 0; uint16_t cur = 0;
   while (sp && *sp) {
     cur = 0;
     while (*sp && !(*sp >= '0' && *sp <= '9')) {
-      switch (*sp) { case 'R': cur |= SNES_PAD_RIGHT; break; case 'L': cur |= SNES_PAD_LEFT; break;
+      switch (*sp) { case 'K': mt_kill_listed(); break;
+        case 'P': if (getenv("MT_PLACE_LATE")) {
+            unsigned x = 0, f = 0; sscanf(getenv("MT_PLACE_LATE"), "%u.%u", &x, &f); mt_place(x, f);
+          } break;
+        case 'R': cur |= SNES_PAD_RIGHT; break; case 'L': cur |= SNES_PAD_LEFT; break;
         case 'U': cur |= SNES_PAD_UP; break; case 'D': cur |= SNES_PAD_DOWN; break; case 'J': cur |= SNES_PAD_B; break;
         case 'S': cur |= SNES_PAD_Y; break; case 'A': cur |= SNES_PAD_A; break; case 'T': cur |= SNES_PAD_START; break;
         case 'E': cur |= SNES_PAD_SELECT; break; case 'Q': cur |= SNES_PAD_L; break; case 'W': cur |= SNES_PAD_R; break;
@@ -189,12 +243,21 @@ static void mt_run_script(const char *sp, const char *prefix, unsigned every) {
     left = (unsigned)strtoul(sp, (char **)&sp, 10);
     if (*sp == ',') ++sp;
     for (; left; --left, ++t) {
+      if (getenv("MT_GOD")) g_ram[0xbd8] |= 0x80; /* invulnerable, as during a charged Storm Tornado */
       frame(cur);
       if (t % every == 0) {
         char p[96]; snprintf(p, sizeof p, "%s-%05u.bmp", prefix, t); mv_bmp(p);
         printf("  t=%u in=%04x stage=%u d3=%02x p=(%u,%u) cam=(%u,%u) act=%02x/%02x pend=%u near=%u\n", t, cur, g_ram[0x1f7a],
             g_ram[0xd3], mv_word(0xbad), mv_word(0xbb0), mv_word(0x1e4d), mv_word(0x1e50), g_ram[0xbaa], g_ram[0xbab],
             mt_state().pending, mt_state().near_seam);
+        if (getenv("MT_KILL")) {
+          printf("    borders L=%u R=%u T=%u B=%u targets %u %u %u %u sets %02x %02x %02x\n", mv_word(0x1e56), mv_word(0x1e58),
+                 mv_word(0x1e5a), mv_word(0x1e5c), mv_word(0x1e5e), mv_word(0x1e60), mv_word(0x1e68), mv_word(0x1e6e),
+                 g_ram[0x1f08], g_ram[0x1f09], g_ram[0x1f0a]);
+          unsigned e = mt_event_slot((unsigned)strtoul(getenv("MT_KILL"), NULL, 16));
+          if (e) printf("    event at (%u,%u) state %02x/%02x hp %02x room %u\n", mv_word(e + 5), mv_word(e + 8), g_ram[e + 1],
+                        g_ram[e + 2], g_ram[e + 0x27], mt_state().room);
+        }
       }
     }
   }
@@ -278,7 +341,8 @@ static void metroid_continue_checks(void) {
                 "a version 3 save continues, with the Central Tower's waypoint and no radar");
   else {
     check((st.waypoints & 3) == 3, "CONTINUE restores the waypoints found");
-    check(MmxMetroidUpgradeOwned(&st, MMX_METROID_UPGRADE_RADAR), "CONTINUE restores the Maverick Radar");
+    check(MmxMetroidUpgradeOwned(&st, MMX_METROID_UPGRADE_RADAR) && MmxMetroidUpgradeOwned(&st, MMX_METROID_UPGRADE_ITEM_RADAR),
+          "CONTINUE restores the Maverick Radar and the Item Radar");
   }
   /* With all eight Mavericks down, the girder on Kuwanger's face reaches the
    * fortress. X gets there as a player does: from the Sky Tower's pad east
@@ -557,6 +621,91 @@ static void metroid_runtime_checks(void) {
     mt_teleport(MT_HOME_SEAM * 2);
   }
 
+  /* The Cruiziler's shaft: shot down, the Cruiziler sinks through the seabed
+   * at the Sunken Wreck's east end into the Utuboros den, which lies under
+   * the Octopus Deep and holds its heart tank. X walks east from the foot of
+   * the shaft into the den, the camera following him past the Sunken Wreck's
+   * edge, takes the heart and climbs the shaft's east wall back out, breaking
+   * the still-sealed east door's barrier on the ledge at its top. The
+   * Cruiziler and Utuboros are shot down by setting their fatal-hit state,
+   * and X is kept invulnerable on the way. */
+  {
+    const unsigned seabed_x = 5488, seabed_y = 752; /* the seabed over the shaft */
+    check(mt_arrive_at(1, 1, 4700, 352, 1) && mt_solid(1, seabed_x, seabed_y) == 1,
+          "X arrives on the Sunken Wreck's pier, the seabed whole");
+    unsigned cruiziler = 0;
+    for (int t = 0; t < 240 && !cruiziler; ++t) { mt_frame_safe(SNES_PAD_RIGHT); cruiziler = mt_event_slot(0x28); }
+    check(cruiziler && mt_kill_event(0x28), "walking east along the pier brings the Cruiziler");
+    bool sunk = false;
+    for (int t = 0; t < 900 && !sunk; ++t) { mt_frame_safe(0); sunk = g_ram[cruiziler + 1] == 6; }
+    printf("  the Cruiziler came to rest at (%u,%u)%c", mv_word(cruiziler + 5), mv_word(cruiziler + 8), 10);
+    check(sunk && mv_word(cruiziler + 8) > 1100 && mt_solid(1, seabed_x, seabed_y) == 0,
+          "shot down, the Cruiziler sinks through the seabed into the shaft below");
+    /* West of the line at x 5176 where the background set changes, so X
+     * crosses it on foot; then over the seabed and down the hole. */
+    mt_place(5110, 688);
+    for (int k = 0; k < 3; ++k) {
+      for (int t = 0; t < 40; ++t) mt_frame_safe(SNES_PAD_RIGHT | SNES_PAD_B);
+      for (int t = 0; t < 6; ++t) mt_frame_safe(SNES_PAD_RIGHT);
+    }
+    for (int t = 0; t < 400 && mv_word(0xbb0) < 1180; ++t) mt_frame_safe(SNES_PAD_RIGHT);
+    mt_idle(10);
+    mv_status("shaft");
+    check(mv_word(0xbb0) >= 1180 && mv_word(0xbad) < 5600 && mt_state().room == 31,
+          "X drops down the hole to the foot of the shaft, still in the Sunken Wreck");
+    unsigned room_edge = MmxMetroidRoomAt(31)->x1;
+    for (int t = 0; t < 120 && mv_word(0xbad) < room_edge + 8; ++t) mt_frame_safe(SNES_PAD_RIGHT);
+    mt_idle(20);
+    mv_status("den");
+    unsigned px = mv_word(0xbad), cx = mv_word(0x1e4d);
+    check(px >= room_edge + 8 && mt_state().room == 32 && cx + 256 > room_edge && px > cx + 8 && px < cx + 248,
+          "X walks east from the shaft into the den under the Octopus Deep, the camera following");
+    mv_bmp("mt-octopus-den.bmp");
+    const MmxMetroidItem *heart = MmxMetroidItemAt(0);
+    check(heart->stage == 1 && !MmxMetroidItemOwned(g_ram, heart), "the Octopus Deep's heart tank is not yet taken");
+    g_ram[0xbd8] |= 0x80;
+    mt_place(heart->x - 40u, heart->y + 12u);
+    for (int t = 0; t < 120 && !MmxMetroidItemOwned(g_ram, heart); ++t) mt_frame_safe(SNES_PAD_RIGHT);
+    check(MmxMetroidItemOwned(g_ram, heart), "the den's far end holds the heart tank, and X takes it");
+    for (int t = 0; t < 120; ++t) mt_frame_safe(0);
+    /* Utuboros holds the camera to the den until it falls. */
+    mt_kill_event(0x23);
+    for (int t = 0; t < 600 && mt_event_slot(0x23); ++t) mt_frame_safe(0);
+    g_ram[0xbd8] |= 0x80;
+    mt_place(room_edge + 24u, 1216);
+    for (int t = 0; t < 120 && mv_word(0xbad) > 5592; ++t) mt_frame_safe(SNES_PAD_LEFT);
+    mt_idle(30);
+    check(mt_state().room == 31 && mv_word(0x1e4d) <= MmxMetroidRoomAt(31)->x1 - 256u,
+          "back at the foot of the shaft, the Sunken Wreck's camera holds again");
+    /* Up the east wall: jump onto it, then kick off it and back, holding
+     * toward it, until X is over the seabed east of the hole; let go there,
+     * short of the door. The Sunken Wreck's east door is still sealed, and
+     * its barrier stands on the ledge at the wall's top, holding X off it.
+     * Storm Tornado, which every way into the Ocean has needed, breaks it:
+     * fired east over the ledge from a kick off the wall's top. */
+    const unsigned east_door = mt_find_seam("SUNKEN WRECK", "EAST TOWER");
+    MmxMetroidState sealed = mt_state();
+    check(!MmxMetroidSeamOpen(&sealed, g_ram, east_door), "the Sunken Wreck's east door is still sealed");
+    uint8_t tornado = g_ram[0x1f90], weapon = g_ram[0xbdb];
+    g_ram[0x1f90] = 0xdc; g_ram[0xbdb] = 10;
+    for (int t = 0; t < 20; ++t) mt_frame_safe(SNES_PAD_B);
+    bool broke = false;
+    for (int t = 0; t < 1200 && !(mv_word(0xbad) >= 5600 && mv_word(0xbb0) + 17 <= 704); ++t) {
+      uint16_t pad = (uint16_t)(SNES_PAD_RIGHT | (t % 16 < 6 ? SNES_PAD_B : 0));
+      if (!broke && g_ram[0xbaa] == 0x08 && mv_word(0xbb0) + 17 < 720 && t % 4 == 0) pad |= SNES_PAD_Y;
+      mt_frame_safe(pad);
+      broke = broke || ((mt_state().unlocked >> east_door) & 1);
+    }
+    mt_idle(30);
+    g_ram[0x1f90] = tornado; g_ram[0xbdb] = weapon;
+    mv_status("seabed");
+    check(broke && mt_playing() && g_ram[0x1f7a] == 1 && mt_floor_near(704 - 17) && mt_state().room == 31 &&
+              mv_word(0x1e4d) <= MmxMetroidRoomAt(31)->x1 - 256u,
+          "a Storm Tornado from the shaft breaks the door's barrier, and X climbs the east wall back to the seabed");
+    g_ram[0xbd8] &= (uint8_t)~0x80;
+    mt_teleport(MT_HOME_SEAM * 2);
+  }
+
   /* The Far West Tower: the Maverick Radar on its base, taken by walking onto
    * it, marks the Mavericks left on the map; the tower's ladders climb from
    * the base, past the Scrap Yard's sealed door, to the Highway Ramp's. */
@@ -601,6 +750,108 @@ static void metroid_runtime_checks(void) {
     mv_status("far west tower top");
     check(up, "the Far West Tower's ladders climb from its base to the Highway Ramp's door");
     mv_bmp("mt-far-west.bmp");
+    mt_teleport(MT_HOME_SEAM * 2);
+  }
+
+  /* The Sunken Wreck: the Item Radar on the sandy rise in its westmost
+   * screen, taken by walking west from the room's pad, shows every item left
+   * on the map, on screens X has never seen as well. Every way into the room
+   * reaches it: the camera's left border reaches the room's west edge after a
+   * warp to the pad, an arrival at the east door and a restart at the stage's
+   * mid checkpoint, whose own border (x 4032) keeps X from going back in the
+   * original game. */
+  {
+    const unsigned which = MMX_METROID_UPGRADE_ITEM_RADAR, wreck = mt_find_seam("SHALLOWS", "SUNKEN WRECK"),
+                   east = mt_find_seam("SUNKEN WRECK", "EAST TOWER");
+    const MmxMetroidUpgrade *radar = MmxMetroidUpgradeAt(which);
+    const MmxMetroidSide *door = mt_side(wreck, 1);
+    const MmxMetroidRoom *room = MmxMetroidRoomAt(door->room);
+    unsigned pad = MMX_METROID_NONE;
+    for (unsigned i = 0; i < MmxMetroidWaypointCount(); ++i) if (MmxMetroidWaypointAt(i)->room == door->room) pad = i;
+    MmxMetroidState none = mt_state();
+    check(radar && radar->stage == door->stage && radar->room == door->room && radar->x >= room->x0 &&
+              radar->x < room->x0 + 256u && pad != MMX_METROID_NONE && !MmxMetroidUpgradeOwned(&none, which),
+          "the Item Radar stands in the Sunken Wreck's westmost screen, and a new game starts without it");
+    /* An item left on a screen X has not seen yet. */
+    const MmxMetroidItem *unseen = NULL;
+    for (unsigned i = 0; i < MmxMetroidItemCount() && !unseen; ++i) {
+      const MmxMetroidItem *t = MmxMetroidItemAt(i);
+      if (!MmxMetroidItemOwned(g_ram, t) && !MmxMetroidVisited(&none, t->stage, t->x >> 8, t->y >> 8)) unseen = t;
+    }
+    check(unseen && (MmxMetroidRevealMap() || !MmxMetroidMapShowsPickup(&none, unseen->stage, unseen->x, unseen->y)),
+          "without the Item Radar, the map leaves out an item on a screen X has not seen");
+    check(mt_teleport(east * 2) && g_ram[0x1f7a] == door->stage && mt_state().room == door->room &&
+              mv_word(0x1e56) <= room->x0,
+          "arriving at the Sunken Wreck's east door, the camera reaches the room's west end");
+    MmxMetroidState m = mt_state();
+    m.waypoints |= (uint16_t)(1u << pad); m.warp_menu = (uint8_t)(pad + 1); MmxMetroidSetState(&m);
+    frame(SNES_PAD_A);
+    check(mt_wait(1500) && g_ram[0x1f7a] == door->stage && MmxMetroidWaypointUnder(g_ram) == pad &&
+              mv_word(0x1e56) <= room->x0,
+          "after a warp to the Sunken Wreck's pad, the camera reaches the room's west end");
+    mt_idle(12);
+    /* West along the seabed, out of the pit west of the pad by wall kicks up
+     * its west wall (112 px, x 3935), and up the rise; invulnerable so that
+     * the wreck's fish can't knock X back. */
+    for (int t = 0; t < 900 && !(mt_state().upgrades >> which & 1) && (int)mv_word(0xbad) > (int)radar->x - 8; ++t) {
+      mt_clear_enemies(); mt_frame_safe(mt_west_kick(t));
+    }
+    for (int t = 0; t < 60 && g_ram[0xbaa]; ++t) mt_frame_safe(0);
+    for (int t = 0; t < 4; ++t) mt_frame_safe(0);
+    g_ram[0xbd8] &= (uint8_t)~0x80;
+    MmxMetroidState got = mt_state();
+    mv_status("item radar");
+    check(MmxMetroidUpgradeOwned(&got, which) && got.upgrade_flash && mt_floor_near(radar->floor - 17u),
+          "walking west from the pad and up the rise onto the Item Radar takes it");
+    mt_idle(30);
+    mv_bmp("mt-item-radar-notice.bmp");
+    check(MmxMetroidMapShowsPickup(&got, unseen->stage, unseen->x, unseen->y),
+          "with the Item Radar, the map shows the item X has not seen");
+    unsigned lost = 0;
+    for (unsigned i = 0; i < MmxMetroidItemCount(); ++i) {
+      const MmxMetroidItem *t = MmxMetroidItemAt(i);
+      unsigned r = MmxMetroidRoomIndex(t->stage, t->x, t->y);
+      if (r == MMX_METROID_NONE || !MmxMetroidRoomScreen(r, t->x >> 8, t->y >> 8)) {
+        printf("  FAIL item at stage %u (%u,%u) lies in no room%c", t->stage, t->x, t->y, 10); ++lost;
+      }
+    }
+    check(!lost, "every item the Item Radar shows lies on a screen of a room on the map");
+    frame(SNES_PAD_SELECT); frame(0); mt_idle(4);
+    check(mt_state().map_open, "the map opens with the Item Radar");
+    mv_bmp("mt-item-radar-map-local.bmp");
+    frame(SNES_PAD_L); mt_idle(4);
+    mv_bmp("mt-item-radar-map-world.bmp");
+    frame(SNES_PAD_SELECT); frame(0); frame(0);
+    check(!mt_state().map_open, "and closes");
+    for (int t = 0; t < 600 && mt_state().pending == MMX_METROID_IDLE; ++t) { mt_clear_enemies(); mt_frame_safe(SNES_PAD_LEFT); }
+    g_ram[0xbd8] &= (uint8_t)~0x80;
+    bool crossed = mt_wait(1500);
+    mt_idle(12);
+    {
+      char why[128] = "";
+      check(crossed && mt_door_ok(wreck * 2, why, sizeof why), "on west, the Sunken Wreck's west door leads into the Shallows");
+      if (*why) printf("  %s%c", why, 10);
+    }
+    /* Back in from the Shallows and east past the mid checkpoint, then a
+     * death: X restarts at that checkpoint, and can still go back west. */
+    check(mt_seam(wreck, 0, NULL), "and back east into the Sunken Wreck");
+    for (int t = 0; t < 900 && mv_word(0xbad) < 4240; ++t) { mt_clear_enemies(); mt_frame_safe(mt_east_kick(t)); }
+    for (int t = 0; t < 60 && g_ram[0xbaa]; ++t) mt_frame_safe(0);
+    mt_idle(4);
+    g_ram[0xbd8] &= (uint8_t)~0x80;
+    check(g_ram[0x1f81] == 1 && mt_state().room == door->room, "X passes the stage's mid checkpoint in the Sunken Wreck");
+    mt_kill();
+    bool died = false;
+    for (unsigned t = 0; t < 900 && !(died && mt_playing()); ++t) {
+      frame(0); if (g_ram[0xd3] != 4 || !mt_playing()) died = true;
+    }
+    mt_idle(20);
+    mv_status("restart at the wreck's checkpoint");
+    unsigned restart_x = mv_word(0xbad);
+    for (int t = 0; t < 900 && mv_word(0xbad) > 3900; ++t) { mt_clear_enemies(); mt_frame_safe(mt_west_kick(t)); }
+    g_ram[0xbd8] &= (uint8_t)~0x80;
+    check(died && g_ram[0x1f7a] == door->stage && restart_x > 4032 && mv_word(0x1e56) <= room->x0 && mv_word(0xbad) <= 3900,
+          "after a death past it, X restarts at the mid checkpoint and can walk back west of its old camera border");
     mt_teleport(MT_HOME_SEAM * 2);
   }
 
@@ -745,8 +996,8 @@ static void metroid_runtime_checks(void) {
   check(RtlLoadSnapshotFromMemory(snapshot, n), "Metroidvania snapshot restores");
   check(mt_state().unlocked == saved.unlocked && mt_state().station_x == saved.station_x &&
       !memcmp(mt_state().visited, saved.visited, sizeof(saved.visited)) && mt_state().waypoints == saved.waypoints &&
-      mt_state().upgrades == saved.upgrades && saved.upgrades == 1,
-      "snapshots carry broken barriers, the station, the explored map, the waypoints found and the radar");
+      mt_state().upgrades == saved.upgrades && saved.upgrades == 3,
+      "snapshots carry broken barriers, the station, the explored map, the waypoints found and both radars");
   mt_idle(4);
   {
     FILE *f = fopen(path, "rb"); uint8_t image[4096] = {0};
@@ -757,8 +1008,8 @@ static void metroid_runtime_checks(void) {
      * the upgrades. */
     unsigned found = image[1720] | image[1721] << 8, owned = image[1722] | image[1723] << 8;
     check(got == 1728 && !memcmp(image, "MMXMVSAV", 8) && image[8] == 4 && (unlocked >> MT_BOULDER_SEAM & 1) &&
-        image[28] == 7 && image[30] == MT_HOME_SEAM * 2 && found == 3 && owned == 1,
-        "the save file records broken barriers, the station, the waypoints found and the radar");
+        image[28] == 7 && image[30] == MT_HOME_SEAM * 2 && found == 3 && owned == 3,
+        "the save file records broken barriers, the station, the waypoints found and both radars");
   }
 
   /* A death in a tower respawns at the tower station. */

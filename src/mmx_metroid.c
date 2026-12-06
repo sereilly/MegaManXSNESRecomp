@@ -36,6 +36,7 @@ enum {
 typedef struct Tower { uint8_t room, col, top, bottom, phase, cap; } Tower;
 typedef struct TowerExit { uint8_t tower, row, mrow, west; } TowerExit; /* mrow: the girder's metatile row */
 typedef struct FaceExit { uint8_t row, mrow, ladder; } FaceExit; /* ladder: its metatile column, 0 for none */
+typedef struct Passage { uint8_t stage; uint16_t x0, y0, x1, y1; } Passage;
 #include "mmx_metroid_world.inc"
 _Static_assert(SEAM_COUNT <= 64, "unlocked is a 64-bit mask");
 _Static_assert(WAYPOINT_COUNT <= 16, "waypoints is a 16-bit mask");
@@ -456,6 +457,27 @@ static void clamp_borders(uint8_t *r, const MmxMetroidRoom *m) {
     }
   }
 }
+static const Passage *passage_at(unsigned stage, unsigned x, unsigned y) {
+  for (unsigned i = 0; i < PASSAGE_COUNT; ++i) {
+    const Passage *p = &passages[i];
+    if (p->stage == stage && x >= p->x0 && x < p->x1 && y >= p->y0 && y < p->y1) return p;
+  }
+  return NULL;
+}
+/* In a passage no room's clamp applies, and the left and right borders are
+ * widened to reach its edges: the room X came from cut them at its own edge,
+ * and the stage would not set them again before X walked into the next room.
+ * Widening leaves the stage's own borders where they already reach, so its
+ * camera zones still act, and leaves nothing behind for the next room's clamp
+ * to mistake: what X walks out with are borders the stage could have set. */
+static void widen_borders(uint8_t *r, const Passage *p) {
+  unsigned lmax = p->x1 - 256u;
+  for (unsigned set_ = 0; set_ < 2; ++set_) {
+    unsigned l = border_addr[set_ * 4], rt = border_addr[set_ * 4 + 1];
+    if (word(r, l) > p->x0) put(r, l, p->x0);
+    if (word(r, rt) < lmax) put(r, rt, lmax);
+  }
+}
 static void track_borders(uint8_t *r, unsigned x, unsigned y) {
   unsigned stage = r[0x1f7a];
   if (stage == 7) {
@@ -466,6 +488,12 @@ static void track_borders(uint8_t *r, unsigned x, unsigned y) {
     return;
   }
   state.borders_held = 0;
+  const Passage *passage = passage_at(stage, x, y);
+  if (passage) {
+    widen_borders(r, passage);
+    clamping = false;
+    return;
+  }
   unsigned room = MmxMetroidRoomIndex(stage, x, y);
   if (room == MMX_METROID_NONE) room = state.room; /* X stepped just outside: the room he was in */
   if (room < ROOM_COUNT && rooms[room].stage == stage && rooms[room].kind == MMX_METROID_ROOM_NATIVE)
@@ -791,9 +819,10 @@ static unsigned waypoint_near(unsigned stage, int x, int feet) {
 
 /* $80:9DF8, on every stage load and respawn, after the checkpoint camera and
  * before the first full screen draw: build the towers and the native stage
- * edits, then aim the camera at the arrival point so the draw shows it. An
- * arrival through a seam side, or on a pad (a warp, a death or CONTINUE
- * there), takes that side's or pad's camera borders where it has them. */
+ * edits, then aim the camera at the arrival point so the draw shows it. A
+ * checkpoint in checkpoint_cams takes its borders from there. An arrival
+ * through a seam side, or on a pad (a warp, a death or CONTINUE there), then
+ * takes that side's or pad's camera borders where it has them. */
 static void camera_hook(CpuState *cpu, uint32_t pc) {
   (void)cpu; (void)pc;
   if (!MmxMetroidActive()) return;
@@ -806,6 +835,8 @@ static void camera_hook(CpuState *cpu, uint32_t pc) {
   state.borders_held = 0; /* the checkpoint just set the native borders */
   if (stage == 7) build_towers(g_ram);
   edit_stage(g_ram, stage);
+  for (unsigned i = 0; i < CHECKPOINT_CAMS; ++i)
+    if (checkpoint_cams[i].stage == stage && checkpoint_cams[i].cp == g_ram[0x1f81]) set_borders(g_ram, checkpoint_cams[i].cam);
   if (to_station) {
     state.pending = MMX_METROID_LOADING; state.target_stage = (uint8_t)stage; state.target_cp = g_ram[0x1f81];
     state.arrive_x = state.station_x; state.arrive_y = state.station_y;

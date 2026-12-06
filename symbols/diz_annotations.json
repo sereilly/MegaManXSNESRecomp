@@ -36,7 +36,7 @@
     "text": 44,
     "unknown": 51
   },
-  "overlay_symbols": 1364,
+  "overlay_symbols": 1362,
   "instruction_count": 85569,
   "instruction_boundary_mismatches": [
     "02A981"
@@ -24161,7 +24161,7 @@
       "address": "809A6A",
       "name": "mainGameRun",
       "kind": "opcode",
-      "project_name": ""
+      "project_name": "bank_80_9A6A"
     },
     {
       "address": "809D52",

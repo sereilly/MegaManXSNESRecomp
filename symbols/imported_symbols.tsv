@@ -4018,7 +4018,7 @@ address	kind	name	project_name
 80997B	pointer16	mainGameLoops	-
 809989	opcode	levelLoadStuff	-
 809A30	opcode	levelLoad_readyText	-
-809A6A	opcode	mainGameRun	-
+809A6A	opcode	mainGameRun	bank_80_9A6A
 809D52	opcode	loopD3_03	-
 809D53	opcode	loopD3_04	-
 809D54	opcode	loopD3_05	-

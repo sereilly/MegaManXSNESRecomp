@@ -1,8 +1,9 @@
 # Metroidvania
 
-The **Metroidvania** mod turns the USA game into one labyrinth of rooms. Enable
-it under **Game Modes** in the launcher (it is off by default), then choose
-**GAME START** on the title screen. There is no stage select.
+The **Metroidvania** mod turns the USA game into one labyrinth of rooms. It is
+enabled by default under **Game Modes** in the launcher; choose **GAME START**
+on the title screen. There is no stage select. Turn it off in the launcher to
+play the original campaign.
 
 Every stage is cut into rooms of a few screens each, and the rooms of all the
 stages are rearranged on one map. Walk off the edge of a room and you are in

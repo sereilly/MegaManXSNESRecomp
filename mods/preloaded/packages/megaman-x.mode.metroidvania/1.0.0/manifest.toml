@@ -17,7 +17,7 @@ id = "metroidvania"
 name = "Metroidvania"
 description = "GAME START enters one connected world of rooms instead of the stage select. Walk off the edge of a room into the next one; towers join the stages. Stand on a waypoint and press Up to warp to any other you have found. Each boss's weapon breaks a matching barrier. Select opens the map, during play or from the pause menu. Progress saves automatically to mmx-metroidvania.sav beside the game."
 group = "Game Modes"
-default_enabled = false
+default_enabled = true
 
 [[option]]
 feature = "metroidvania"

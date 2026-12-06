@@ -409,6 +409,31 @@ more than 400 px off along the other axis (they belong to another floor of the
 stage). The towers keep their checkpoint's sets, which are those of
 Kuwanger's face that they are built from.
 
+Zone lines (type 2 objects `$04`) work the same way and needed the same
+treatment. Each one marks the end of a stretch of a stage that has objects or
+a screen effect of its own, and crossing it adds or removes them. Storm
+Eagle's runway is bridged by twelve hovering platforms (type 0 objects `$0F`)
+that the line at x 1600 creates when X walks east past it, and the line at
+x 3424 when he walks west past it. An arrival at the Runway's west door
+(x 1816) never crossed either line, so the gap had no platforms. The same
+lines put ten type 0 objects `$0E` in the Airport Terminal's shaft (x 256 to
+944), and in Chameleon's forest (x 5184 to 6976) they take BG3 off the main
+screen and blend (`$C0`, `$C1`, `$C9`, `$CA`), which the Chameleon Grove's
+doors lacked. When the load's scroll-in from above has spawned the enemies,
+an arrival now does what walking east past the nearest zone line west of it
+would have done, again ignoring lines more than 400 px above or below.
+SubID 0 is the Mine's drop, and the fortress's lines (7 to 11) are only
+reached from its own checkpoints, so neither is touched.
+
+At the same moment, any enemy the load spawned on the arrival point is
+removed before it has run, and its flag in the spawn table (`$7E:FA02`) is
+cleared, as the game clears it when an enemy leaves the screen, so the spawner
+brings it back once the camera next scrolls over its place. Only enemies that
+are there when X arrives are removed. The Sky Tower's hovering platform, with
+its turret, glides over the pad during the beam-in. Removing whatever reached
+the pad while X beamed in, and leaving the flag set, used to delete the
+platform for good. X is invulnerable during the beam-in anyway.
+
 The towers are written into stage 7's level RAM on every load. Their screens
 are copies of the face's screens in the stage's unused screen slots
 (`$7E:7400` up), 30 of the 41 free slots, so Kuwanger's own face is left as it
@@ -434,6 +459,7 @@ Native pre-opcode hooks:
 | `$80:9E20` | Every load and respawn, before the stage's graphics load: an arrival's sprite, tile and palette sets for where X arrives |
 | `$80:899B`, `$80:8979` | Fade out quickly at a seam; hold the fade-in until X stands at the arrival point |
 | `$80:9A4E` | Skips READY on an arrival |
+| `$80:99ED` | End of a load's scroll-in, after the enemies in view have spawned: removes those on the arrival point and gives an arrival inside a zone line's stretch its objects or screen effect |
 
 After each frame the mod lands X's beam on the arrival point, clamps the
 camera to the current room (or to a tower's column), watches for seams, and,
@@ -476,6 +502,9 @@ with `SNESRECOMP_APU_MASTER_CLOCK=1 MMX_METROIDVANIA_SAVE_DIR=.` and
   X's position, facing and room and that the camera shows him inside the room,
   and that each door's height on the map matches its doorway in the level
 - the graphics sets loaded by arrivals at seven doors
+- zone lines: the Runway's hovering platforms after an arrival at either door
+  of the Airport Terminal and Runway, none at the Runway's east door, and the
+  forest's blend at the Chameleon Grove's west door
 - the East Tower's ladders from its lowest door to its highest
 - the Mine's drop from the Minecart Run into the Armadillo Depths
 - the Octopus Deep's heart tank: the Cruiziler shot down and sinking through
@@ -493,8 +522,9 @@ with `SNESRECOMP_APU_MASTER_CLOCK=1 MMX_METROIDVANIA_SAVE_DIR=.` and
   map only once he has it, that every item lies on a screen of the map, and
   the map with the items
 - finding a waypoint, the warp menu and its two columns, a warp to each of the 16 waypoints,
-  a death after a warp and a death on the Sky Tower's pad, and walking from
-  the face's Jungle door through the doorway to that pad
+  a death after a warp and a death on the Sky Tower's pad, the hovering
+  platform beside that pad still there after a warp, and walking from the
+  face's Jungle door through the doorway to that pad
 - the map from play and from the pause menu, and that X never stood on a
   screen the map leaves out
 - snapshots and the save file

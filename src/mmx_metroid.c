@@ -878,12 +878,44 @@ static void camera_hook(CpuState *cpu, uint32_t pc) {
  * 400 px off along the other axis belongs to another floor of the stage. */
 enum { GRAPHICS_REACH = 400 };
 static unsigned rom_word(const uint8_t *rom, size_t at) { return rom[at] | rom[at + 1] << 8; }
+/* The stage's objects, $85:82C2 (see $80:DB71): a column byte, then 7-byte
+ * records (type, y, ID, subID, x); bit 15 of x ends a column, and a column
+ * byte equal to the last ends the list. Type bits 3..7 above $1F20 * 16
+ * are skipped as the spawner ($80:DD3C) skips them. */
+typedef struct LevelObject { unsigned type, id, sub; int x, y; } LevelObject;
+static void each_object(const uint8_t *r, unsigned stage, void (*fn)(void *ctx, const LevelObject *o), void *ctx) {
+  size_t n = 0;
+  const uint8_t *rom = MmxMetroidRom(&n);
+  if (!rom || stage >= MMX_METROID_STAGES || 0x282c2 + 26 > n) return;
+  size_t pos = 0x28000 + (rom_word(rom, 0x282c2 + stage * 2) & 0x7fff);
+  unsigned column = pos < n ? rom[pos++] : 0xff;
+  for (unsigned guard = 0; column != 0xff && guard < 4096 && pos + 7 <= n; ++guard) {
+    unsigned type = rom[pos], xw = rom_word(rom, pos + 5);
+    const LevelObject o = {type & 15, rom[pos + 3], rom[pos + 4], (int)(xw & 0x7fff), (int)(rom_word(rom, pos + 1) & 0x7fff)};
+    pos += 7;
+    if ((type & 0xf8) <= (uint8_t)(r[0x1f20] << 4)) fn(ctx, &o);
+    if (xw & 0x8000) {
+      if (pos >= n || rom[pos] == column) break;
+      column = rom[pos++];
+    }
+  }
+}
+typedef struct GraphicsPick { int ax, ay, best[3]; uint8_t set[3]; } GraphicsPick;
+static void graphics_line(void *ctx, const LevelObject *o) {
+  GraphicsPick *g = ctx;
+  if (o->type != 2 || o->id < 0x15 || o->id > 0x1a) return;
+  bool upright = o->id < 0x18;
+  if (abs(upright ? g->ay - o->y : g->ax - o->x) > GRAPHICS_REACH) return;
+  unsigned c = (o->id - 0x15) % 3;
+  int d = abs(g->ax - o->x) + abs(g->ay - o->y);
+  bool past = upright ? g->ax >= o->x : g->ay >= o->y;
+  if (d < g->best[c]) { g->best[c] = d; g->set[c] = (uint8_t)(past ? o->sub & 15 : o->sub >> 4); }
+}
 static void arrival_graphics(uint8_t *r, unsigned stage, int ax, int ay) {
   size_t n = 0;
   const uint8_t *rom = MmxMetroidRom(&n);
   if (!rom || stage >= 12) return;
-  uint8_t set[3] = {r[0x1f08], r[0x1f09], r[0x1f0a]};
-  int best[3] = {1 << 30, 1 << 30, 1 << 30};
+  GraphicsPick g = {ax, ay, {1 << 30, 1 << 30, 1 << 30}, {r[0x1f08], r[0x1f09], r[0x1f0a]}};
   /* Checkpoints, $86:A780: per stage a list of record offsets; a record
    * begins sprite, tile and palette set, then X's x and y. */
   const size_t cps = 0x32780;
@@ -895,34 +927,10 @@ static void arrival_graphics(uint8_t *r, unsigned stage, int ax, int ay) {
     int x = (int)rom_word(rom, rec + 3), y = (int)rom_word(rom, rec + 5), d = abs(ax - x) + abs(ay - y);
     if (abs(ay - y) > GRAPHICS_REACH) continue;
     for (unsigned c = 0; c < 3; ++c)
-      if (d < best[c]) { best[c] = d; set[c] = rom[rec + c]; }
+      if (d < g.best[c]) { g.best[c] = d; g.set[c] = rom[rec + c]; }
   }
-  /* The stage's objects, $85:82C2 (see $80:DB71): a column byte, then 7-byte
-   * records (type, y, ID, subID, x); bit 15 of x ends a column, and a column
-   * byte equal to the last ends the list. Type bits 3..7 above $1F20 * 16
-   * are skipped as the spawner ($80:DD3C) skips them. */
-  if (0x282c2 + 26 > n) return;
-  size_t pos = 0x28000 + (rom_word(rom, 0x282c2 + stage * 2) & 0x7fff);
-  unsigned column = pos < n ? rom[pos++] : 0xff;
-  for (unsigned guard = 0; column != 0xff && guard < 4096 && pos + 7 <= n; ++guard) {
-    unsigned type = rom[pos], id = rom[pos + 3], sub = rom[pos + 4], xw = rom_word(rom, pos + 5);
-    int x = (int)(xw & 0x7fff), y = (int)(rom_word(rom, pos + 1) & 0x7fff);
-    pos += 7;
-    if ((type & 15) == 2 && id >= 0x15 && id <= 0x1a && (type & 0xf8) <= (uint8_t)(r[0x1f20] << 4)) {
-      bool upright = id < 0x18;
-      if (abs(upright ? ay - y : ax - x) <= GRAPHICS_REACH) {
-        unsigned c = (id - 0x15) % 3;
-        int d = abs(ax - x) + abs(ay - y);
-        bool past = upright ? ax >= x : ay >= y;
-        if (d < best[c]) { best[c] = d; set[c] = (uint8_t)(past ? sub & 15 : sub >> 4); }
-      }
-    }
-    if (xw & 0x8000) {
-      if (pos >= n || rom[pos] == column) break;
-      column = rom[pos++];
-    }
-  }
-  r[0x1f08] = set[0]; r[0x1f09] = set[1]; r[0x1f0a] = set[2];
+  each_object(r, stage, graphics_line, &g);
+  r[0x1f08] = g.set[0]; r[0x1f09] = g.set[1]; r[0x1f0a] = g.set[2];
 }
 /* $80:9E20, on every load and respawn, after the checkpoint has chosen the
  * sets and before they load ($9E46, $9E51, $9E5C). It follows $9E08, which
@@ -937,6 +945,89 @@ static void graphics_hook(CpuState *cpu, uint32_t pc) {
   unsigned room = MmxMetroidRoomIndex(stage, state.arrive_x, state.arrive_y);
   if (room >= ROOM_COUNT || rooms[room].kind == MMX_METROID_ROOM_SHAFT) return;
   arrival_graphics(g_ram, stage, state.arrive_x, state.arrive_y);
+}
+
+/* Zone lines: type 2 objects $04 ($81:F92A), upright lines that bound a
+ * stretch of a stage with objects or a screen effect of its own. Crossing one
+ * runs an action chosen by its subID, one way for each direction ($81:F99E
+ * eastward, $81:F986 westward), and as with the graphics lines, one that
+ * spawns with X already past it does nothing. Storm Eagle's runway is bridged
+ * by twelve hovering platforms, type 0 objects $0F, which the line at its
+ * west end (x 1600) creates when X passes it eastward and the line at its east
+ * end (x 3424) when he passes it westward; passing either the other way
+ * removes them. The Airport Terminal's shaft (x 256..944) has ten type 0
+ * objects $0E the same way, and in Chameleon's forest (x 5184..6976) BG3
+ * leaves the main screen for color math ($C0 TM, $C1 TS, $C9 CGWSEL, $CA
+ * CGADSUB). An arrival inside a stretch (its doors, a pad, a death there)
+ * never crossed a line, so it does what passing the nearest line west of it
+ * eastward would have done. A line more than 400 px above or below is on
+ * another floor. SubID 0 is the Mine's drop, and 7..11 are the fortress's
+ * lines, which only its native checkpoints reach. */
+enum { ZONE_FOREST, ZONE_SHAFT, ZONE_RUNWAY, ZONE_KINDS };
+/* By subID 1..6: the zone, and whether passing eastward enters it. */
+static const struct { uint8_t zone, enters; } zone_lines[7] = {
+  {0, 0}, {ZONE_FOREST, 0}, {ZONE_FOREST, 1}, {ZONE_SHAFT, 1}, {ZONE_SHAFT, 0}, {ZONE_RUNWAY, 1}, {ZONE_RUNWAY, 0},
+};
+typedef struct ZonePick { int ax, ay, x[ZONE_KINDS]; bool inside[ZONE_KINDS]; } ZonePick;
+static void zone_line(void *ctx, const LevelObject *o) {
+  ZonePick *z = ctx;
+  if (o->type != 2 || o->id != 0x04 || o->sub < 1 || o->sub > 6) return;
+  if (o->x > z->ax || abs(z->ay - o->y) > GRAPHICS_REACH) return;
+  unsigned k = zone_lines[o->sub].zone;
+  if (o->x >= z->x[k]) { z->x[k] = o->x; z->inside[k] = zone_lines[o->sub].enters; }
+}
+/* Type 0 objects ($1628, 16 slots of 0x30 bytes): `count` of `id`, as the
+ * lines create them ($81:FAC5, $81:FB07), unless one is already there. Their
+ * subIDs count down from count - 1 to 0, and those from `flagged_from` up get
+ * bit 7 (the shaft's last four). */
+static void spawn_zone_objects(uint8_t *r, unsigned id, unsigned count, unsigned flagged_from) {
+  enum { FIRST = 0x1628, END = 0x1928, SIZE = 0x30 };
+  for (unsigned e = FIRST; e < END; e += SIZE)
+    if (r[e] && r[e + 10] == id) return;
+  unsigned e = FIRST;
+  for (unsigned k = count; k-- > 0;) {
+    while (e < END && (r[e] | r[e + 1])) e += SIZE; /* a free slot ($82:82B9) */
+    if (e >= END) return;
+    r[e] = 1; r[e + 10] = (uint8_t)id; r[e + 11] = (uint8_t)(k >= flagged_from ? k | 0x80 : k);
+  }
+}
+static void arrival_zones(uint8_t *r, unsigned stage, int ax, int ay) {
+  ZonePick z = {ax, ay, {-1, -1, -1}, {false, false, false}};
+  each_object(r, stage, zone_line, &z);
+  if (z.inside[ZONE_FOREST]) { r[0xc0] = 0x13; r[0xc1] = 0x10; r[0xc9] = 0x02; r[0xca] = 0x4b; } /* $81:FA76 */
+  if (z.inside[ZONE_SHAFT]) spawn_zone_objects(r, 0x0e, 10, 6);
+  if (z.inside[ZONE_RUNWAY]) spawn_zone_objects(r, 0x0f, 12, 12);
+}
+
+/* Enemies live in 0x40-byte slots $0E68-$1227 (+0 active, +5 x, +8 y, +$0C
+ * the entry of the spawn table at $7E:FA02 it came from, see $80:DB71). One
+ * the load spawned on the arrival point is removed before it ever runs, with
+ * its entry's flag cleared as the game clears it when an enemy leaves the
+ * screen ($82:8387), so the spawner brings it back once the camera next
+ * scrolls over its place. Only those there as X arrives go: the Sky Tower's
+ * hovering platform glides over its pad during the beam-in, and removing it
+ * then would take its turret too (X is invulnerable then, see land()). */
+enum { ENEMY_SLOTS = 0xe68, ENEMY_SLOT_SIZE = 0x40, ENEMY_SLOT_COUNT = 15, SPAWN_TABLE = 0xfa02, SPAWN_TABLE_END = 0xfe02 };
+static void clear_arrival(uint8_t *r) {
+  for (unsigned k = 0; k < ENEMY_SLOT_COUNT; ++k) {
+    unsigned e = ENEMY_SLOTS + k * ENEMY_SLOT_SIZE;
+    if (!r[e]) continue;
+    int dx = (int)word(r, e + 5) - (int)state.arrive_x, dy = (int)word(r, e + 8) - (int)state.arrive_y;
+    if (dx <= -40 || dx >= 40 || dy <= -64 || dy >= 40) continue;
+    unsigned entry = word(r, e + 0x0c);
+    if (entry >= SPAWN_TABLE && entry < SPAWN_TABLE_END) r[entry] = 0;
+    put(r, e, 0); put(r, e + 2, 0); put(r, e + 0x0e, 0); /* $82:8398 */
+  }
+}
+/* $80:99ED: the load's scroll-in from above ($80:99C6) is over. It spawned
+ * the enemies in view, and none of them has run yet. */
+static void spawned_hook(CpuState *cpu, uint32_t pc) {
+  (void)cpu; (void)pc;
+  if (!MmxMetroidActive() || state.pending != MMX_METROID_LOADING || !state.arrive_x) return;
+  unsigned stage = g_ram[0x1f7a];
+  if (stage != state.target_stage) return;
+  clear_arrival(g_ram);
+  arrival_zones(g_ram, stage, state.arrive_x, state.arrive_y);
 }
 
 /* Short masked transitions. $80:899B fades out and $80:8979 fades in (X:
@@ -973,6 +1064,7 @@ void MmxMetroidHostFrame(void) {
   ok &= interp_bridge_add_pre_opcode_hook(0x00899b, fade_out_hook);
   ok &= interp_bridge_add_pre_opcode_hook(0x008979, fade_in_hook);
   ok &= interp_bridge_add_pre_opcode_hook(0x009a4e, ready_hook);
+  ok &= interp_bridge_add_pre_opcode_hook(0x0099ed, spawned_hook);
   if (!ok && !hooks_registered) fprintf(stderr, "[mmx-metroid] native hook registration failed\n");
   hooks_registered = true;
   if (!save_checked) read_save();
@@ -1264,23 +1356,12 @@ static void arrived(unsigned x, unsigned y) {
     state.station_side = MMX_METROID_NONE;
 }
 
-/* Enemies live in 0x40-byte slots $0E68-$1227 (+0 active, +5 x, +8 y). Any
- * standing on the arrival point is removed as X arrives; the stage's
- * spawner brings it back once the camera next scrolls over its place.
- * Bit 7 of $0BD8 makes X invulnerable (the game sets it for a charged
+/* Bit 7 of $0BD8 makes X invulnerable (the game sets it for a charged
  * Storm Tornado). It covers the beam-in, which enemies can otherwise hit,
  * and a moment after it: a hit during the beam-in would leave X without
- * floor collision. */
-enum { ENEMY_SLOTS = 0xe68, ENEMY_SLOT_SIZE = 0x40, ENEMY_SLOT_COUNT = 15, ARRIVAL_GRACE = 40, INVULNERABLE = 0x80 };
-static void clear_arrival(uint8_t *r) {
-  for (unsigned k = 0; k < ENEMY_SLOT_COUNT; ++k) {
-    unsigned e = ENEMY_SLOTS + k * ENEMY_SLOT_SIZE;
-    if (!r[e]) continue;
-    int dx = (int)word(r, e + 5) - (int)state.arrive_x, dy = (int)word(r, e + 8) - (int)state.arrive_y;
-    if (dx > -40 && dx < 40 && dy > -64 && dy < 40) r[e] = 0;
-  }
-  r[0xbd8] |= INVULNERABLE;
-}
+ * floor collision. (Enemies spawned on the arrival point were removed
+ * before the beam-in, see clear_arrival.) */
+enum { ARRIVAL_GRACE = 40, INVULNERABLE = 0x80 };
 static void grace_tick(uint8_t *r) {
   if (!state.grace) return;
   if (--state.grace) r[0xbd8] |= INVULNERABLE;
@@ -1295,7 +1376,7 @@ static void grace_tick(uint8_t *r) {
  * floor beside a door slopes away, X stays where the beam touched down. */
 static void land(uint8_t *r) {
   r[0xb3] = 0x80;
-  clear_arrival(r);
+  r[0xbd8] |= INVULNERABLE;
   if (r[0xbaa] == 0x22 && r[0xbab] < 4) {
     /* The beam does not always catch the floor on its first pass (the
      * Factory's start): lift it back over the floor a few times, then let

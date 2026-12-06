@@ -1,8 +1,9 @@
 /* ROM-backed checks for Metroidvania mode: a new game in the Central Tower,
  * every seam of the room labyrinth crossed both ways, climbing the towers,
  * the Mine's drop between two of its rooms, the Cruiziler's shaft from the
- * Sunken Wreck down into the den under the Octopus Deep, sealed barriers, the
- * Maverick Radar and the Item Radar, the map from play and from the pause
+ * Sunken Wreck down into the den under the Octopus Deep, sealed barriers,
+ * arrivals inside a zone line's stretch (Storm Eagle's hovering platforms),
+ * the Maverick Radar and the Item Radar, the map from play and from the pause
  * menu, snapshots, saves,
  * deaths in a tower and in a room, and the boss return. */
 #include "mmx_metroid.h"
@@ -258,6 +259,16 @@ static void mt_run_script(const char *sp, const char *prefix, unsigned every) {
           if (e) printf("    event at (%u,%u) state %02x/%02x hp %02x room %u\n", mv_word(e + 5), mv_word(e + 8), g_ram[e + 1],
                         g_ram[e + 2], g_ram[e + 0x27], mt_state().room);
         }
+        if (getenv("MT_ENEMIES")) {
+          /* The object pools by type ($82:82B1): base, stride, slots. */
+          static const unsigned pool[4][3] = {{0x1628, 0x30, 16}, {0x1928, 0x20, 31}, {0x1d08, 0x10, 16}, {0xe68, 0x40, 15}};
+          for (unsigned k = 0; k < 4; ++k)
+            for (unsigned i = 0; i < pool[k][2]; ++i) {
+              unsigned e = pool[k][0] + i * pool[k][1];
+              if (g_ram[e]) printf("    type %u slot %02u: id %02x sub %02x at (%u,%u) state %02x/%02x%c", k, i, g_ram[e + 10],
+                                   g_ram[e + 11], mv_word(e + 5), mv_word(e + 8), g_ram[e + 1], g_ram[e + 2], 10);
+            }
+        }
       }
     }
   }
@@ -413,6 +424,23 @@ static void metroid_runtime_checks(void) {
       printf("  side %u: %s %s%c", index, door ? "ok" : "FAILED", why, 10);
       mv_bmp("mt-side.bmp");
     }
+    if (getenv("MT_WARP")) {
+      /* Warp to waypoint MT_WARP (an index) as the warp menu does. */
+      unsigned w = (unsigned)atoi(getenv("MT_WARP"));
+      MmxMetroidState m = mt_state();
+      m.waypoints |= (uint16_t)(1u << w); m.warp_menu = (uint8_t)(w + 1); MmxMetroidSetState(&m);
+      frame(SNES_PAD_A);
+      for (unsigned t = 0; t < 1500 && !mt_playing(); ++t) {
+        frame(0);
+        if (getenv("MT_WARP_TRACE"))
+          for (unsigned e = 0xe68; e < 0xe68 + 15 * 0x40; e += 0x40)
+            if (g_ram[e]) printf("    f%u d3=%02x xs=%02x/%02x slot %u: id %02x at (%u,%u) flag@%04x%c", t, g_ram[0xd3], g_ram[0xbaa],
+                                 g_ram[0xbab], (e - 0xe68) / 0x40, g_ram[e + 10], mv_word(e + 5), mv_word(e + 8), mv_word(e + 12), 10);
+      }
+      if (!mt_playing()) printf("  warp FAILED%c", 10);
+      mv_status("  warped");
+      if (getenv("MT_ADUMP")) { FILE *f = fopen(getenv("MT_ADUMP"), "wb"); if (f) { fwrite(g_ram, 1, 0x20000, f); fclose(f); } }
+    }
     if (getenv("MT_ARRIVE")) {
       /* Arrive anywhere: stage.cp.x.floor.facing (1 right, 2 left). */
       unsigned st = 0, cp = 0, x = 0, f = 0, face = 1;
@@ -441,7 +469,8 @@ static void metroid_runtime_checks(void) {
     if (getenv("MT_PLACE")) { unsigned x = 0, f = 0; sscanf(getenv("MT_PLACE"), "%u.%u", &x, &f); mt_place(x, f); }
     if (getenv("MT_RAMTEST")) for (unsigned a = 0xc800; a < 0xe800; ++a) g_ram[a] = 0x5a;
     mt_run_script(getenv("MT_SCRIPT"), "mt-script", getenv("MT_EVERY") ? (unsigned)atoi(getenv("MT_EVERY")) : 20);
-    printf("  after script: items 1f99=%02x hearts 1f9c=%02x weapon bdb=%02x%c", g_ram[0x1f99], g_ram[0x1f9c], g_ram[0xbdb], 10);
+    printf("  after script: items 1f99=%02x hearts 1f9c=%02x weapon bdb=%02x tm/ts/cgwsel/cgadsub %02x %02x %02x %02x%c", g_ram[0x1f99],
+           g_ram[0x1f9c], g_ram[0xbdb], g_ram[0xc0], g_ram[0xc1], g_ram[0xc9], g_ram[0xca], 10);
     if (getenv("MT_RAMTEST")) {
       unsigned changed = 0, first = 0;
       for (unsigned a = 0xc800; a < 0xe800; ++a) if (g_ram[a] != 0x5a) { if (!changed) first = a; ++changed; }
@@ -584,6 +613,35 @@ static void metroid_runtime_checks(void) {
     check(!wrong, "an arrival loads the graphics sets of the spot X arrives at");
   }
   { MmxMetroidState u = mt_state(); u.unlocked = keep.unlocked; MmxMetroidSetState(&u); }
+
+  /* Zone lines (type 2 objects $04) give a stretch of a stage its own objects
+   * or screen effect when X crosses them; an arrival inside the stretch gets
+   * them too. Storm Eagle's runway is bridged by twelve hovering platforms
+   * (type 0 objects $0F, slots $1628), which the Runway's west door (inside)
+   * has and its east door (past the stretch) does not; Chameleon's forest
+   * blends BG3 off the main screen ($C0 TM, $CA CGADSUB). */
+  {
+    unsigned runway = mt_find_seam("AIRPORT TERMINAL", "RUNWAY"), east = mt_find_seam("RUNWAY", "EAST TOWER");
+    unsigned forest = mt_find_seam("THORN CANOPY", "CHAMELEON GROVE");
+    const struct { unsigned side, platforms; bool blend; const char *what; } want[] = {
+        {runway * 2 + 1, 12, false, "the Runway's west door"}, {runway * 2, 12, false, "the Airport Terminal's east door"},
+        {east * 2, 0, false, "the Runway's east door"}, {forest * 2 + 1, 0, true, "Chameleon Grove's west door"},
+    };
+    unsigned wrong = 0;
+    for (unsigned i = 0; i < sizeof(want) / sizeof(*want); ++i) {
+      unsigned side = want[i].side;
+      bool ok = mt_teleport(side);
+      unsigned platforms = 0;
+      for (unsigned e = 0x1628; e < 0x1928; e += 0x30) platforms += g_ram[e] && g_ram[e + 10] == 0x0f;
+      bool blend = g_ram[0xc0] == 0x13 && g_ram[0xca] == 0x4b;
+      ok = ok && platforms == want[i].platforms && blend == want[i].blend;
+      printf("%s side %u (%s): %u platforms, TM %02x CGADSUB %02x%c", ok ? "  ok  " : "  FAIL", side, want[i].what, platforms,
+             g_ram[0xc0], g_ram[0xca], 10);
+      wrong += !ok;
+    }
+    check(!wrong, "an arrival inside a zone line's stretch has its objects and screen effect");
+    mt_teleport(MT_HOME_SEAM * 2);
+  }
 
   /* Up the East Tower from its base to its top exit. */
   {
@@ -934,12 +992,15 @@ static void metroid_runtime_checks(void) {
       unsigned sky = MMX_METROID_NONE;
       for (unsigned i = 0; i < MmxMetroidWaypointCount(); ++i) if (MmxMetroidWaypointAt(i)->room == 8) sky = i;
       const MmxMetroidWaypoint *sw = MmxMetroidWaypointAt(sky);
-      bool sky_ok = sw != NULL;
+      bool sky_ok = sw != NULL, platform = false;
       if (sky_ok) {
         m = mt_state(); m.warp_menu = (uint8_t)(sky + 1); MmxMetroidSetState(&m);
         frame(SNES_PAD_A);
         sky_ok = mt_wait(1500);
         mt_idle(30);
+        /* The hovering platform west of the pad (event $16, with its turret)
+         * glides over the pad during the beam-in; the arrival leaves it. */
+        platform = mt_event_slot(0x16) != 0 && mt_event_slot(0x17) != 0;
         mt_kill();
         died = false;
         for (unsigned t = 0; t < 900 && !(died && mt_playing()); ++t) {
@@ -953,6 +1014,7 @@ static void metroid_runtime_checks(void) {
             mv_word(0x1e56) == sw->cam[0] && on_x > 16 && on_x < 240;
       }
       check(sky_ok, "the Sky Tower has a waypoint, and a death on its pad restarts X there in view");
+      check(platform, "a warp to the Sky Tower's pad keeps the hovering platform beside it");
       /* Arriving at the face's Jungle door, above the face's camera
        * triggers, X can still walk through the doorway west of the face
        * into the pad's screen. */
